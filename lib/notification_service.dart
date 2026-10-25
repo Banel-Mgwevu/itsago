@@ -1,4 +1,4 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -15,7 +15,7 @@ class NotificationService {
 
   static const String _permissionKey     = 'notification_permission_requested';
   static const String _enabledKey        = 'notifications_enabled';
-  static const String _lastMotivationKey = 'last_motivation_date';
+  static const String _lastMotivationKey = 'last_motivation_date_v2';
 
   final FlutterLocalNotificationsPlugin _notif = FlutterLocalNotificationsPlugin();
   final GoogleCalendarService _calendar = GoogleCalendarService();
@@ -248,7 +248,7 @@ class NotificationService {
     for (int i = 0; i < 14; i++) { await _notif.cancel(200 + i); }
     final rng = Random();
     final now = DateTime.now();
-    final times = [{'h': 8, 'm': 30}, {'h': 18, 'm': 0}];
+    final times = [{'h': 18, 'm': 0}];
     int id = 200;
     for (int day = 0; day < 7; day++) {
       for (final t in times) {
@@ -288,7 +288,7 @@ class NotificationService {
       id: 1, ch: 'comeback_channel', chName: 'Practice Reminders',
       title: 'ITSAGO — Stay Sharp',
       body: body,
-      scheduledTime: DateTime.now().add(const Duration(hours: 24)));
+      scheduledTime: DateTime.now().add(const Duration(hours: 48)));
   }
 
   Future<void> onAppResumed() async {
