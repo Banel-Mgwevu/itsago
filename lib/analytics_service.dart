@@ -48,8 +48,10 @@ class Analytics {
   static Future<void> subscribed(String productId) =>
       _log('subscribed', {'product_id': productId});
 
-  static Future<void> promoRedeemed(String code) =>
-      _log('promo_redeemed', {'code': code});
+  /// Success or failure only - never the code itself (codes can identify
+  /// a sponsor or a person).
+  static Future<void> promoRedeemed({required bool success}) =>
+      _log('promo_redeemed', {'success': success ? 1 : 0});
 
   static Future<void> setPremium(bool premium) async {
     try {
