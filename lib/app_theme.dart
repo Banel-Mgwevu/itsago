@@ -257,7 +257,9 @@ class AppWidgets {
           if (icon != null) ...[
             Icon(icon, color: Colors.white, size: 18),
             const SizedBox(width: 8)],
-          Text(label, style: AppText.button),
+          // Shrinks instead of overflowing at large text sizes.
+          Flexible(child: FittedBox(fit: BoxFit.scaleDown,
+            child: Text(label, style: AppText.button, maxLines: 1))),
         ])));
   }
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'dart:async';
 import 'app_theme.dart';
 import 'main.dart';
@@ -90,10 +91,16 @@ class _SplashScreenState extends State<SplashScreen>
         transitionsBuilder: (_, a, __, child) =>
             FadeTransition(opacity: a, child: child),
         transitionDuration: const Duration(milliseconds: 600)));
-    } catch (e) {
+    } catch (e, st) {
+      try {
+        FirebaseCrashlytics.instance.recordError(e, st, reason: 'splash navigation failed', fatal: false);
+      } catch (_) {}
       if (mounted) {
         Navigator.of(context).pushReplacement(PageRouteBuilder(
-        pageBuilder: (_, __, ___) => ErrorApp(message: 'Init failed: $e'),
+        pageBuilder: (ctx, __, ___) => ErrorApp(
+          message: 'Init failed: $e',
+          onRetry: () => Navigator.of(ctx).pushReplacement(
+            MaterialPageRoute(builder: (_) => const SplashScreen()))),
         transitionsBuilder: (_, a, __, child) =>
             FadeTransition(opacity: a, child: child),
         transitionDuration: const Duration(milliseconds: 400)));
