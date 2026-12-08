@@ -20,32 +20,82 @@ service cloud.firestore {
           && request.resource.data.userId == userId;
         allow update, delete: if false;
       }
+      // Interview sessions. Field set matches every released app version
+      // (1.0.2 to 1.0.8): fixed keys, server timestamp, bounded sizes. No
+      // edits after saving; the owner can read and delete their own.
       match /sessions/{sessionId} {
-        allow read, write, delete: if request.auth != null
-          && request.auth.uid == userId;
-        allow create: if request.auth != null
-          && request.auth.uid == userId
-          && request.resource.data.keys().hasAny([
-               'timestamp', 'company', 'overallConfidence']);
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId) && validSession(request.resource.data);
+        allow update: if false;
       }
+      // Saved CVs (metadata; the files are in Storage). Retention can't be
+      // set beyond ~30 days, purpose and subject are fixed, and the only
+      // later change allowed is the chosen design.
       match /cvs/{cvId} {
-        allow read, write, delete: if request.auth != null
-          && request.auth.uid == userId;
-        allow create: if request.auth != null
-          && request.auth.uid == userId
-          && request.resource.data.dataSubjectUid == userId
-          && request.resource.data.keys().hasAll([
-               'company', 'jobTitle', 'timestamp',
-               'processingPurpose', 'dataMinimised'])
-          && request.resource.data.processingPurpose 
-               == 'ats_optimisation'
-          && request.resource.data.dataMinimised == true;
-        allow read: if request.auth != null
-          && request.auth.uid == userId
-          && (resource.data.retentionExpiry == null
-            || resource.data.retentionExpiry > request.time);
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId) && validCv(request.resource.data, userId);
+        allow update: if isOwner(userId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['designIndex'])
+          && validDesign(request.resource.data.designIndex);
       }
     }
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    function shortText(v, max) {
+      return v is string && v.size() <= max;
+    }
+    function validDesign(i) {
+      return i is int && i >= 0 && i <= 20;
+    }
+    function validSession(d) {
+      return d.keys().hasOnly(['timestamp', 'company', 'jobTitle',
+               'overallConfidence', 'totalFillers', 'totalWords',
+               'avgWordsPerSecond', 'questionCount', 'topStrength',
+               'topImprovement', 'questions'])
+        && d.keys().hasAll(['timestamp', 'company', 'overallConfidence', 'questions'])
+        && d.timestamp == request.time
+        && shortText(d.company, 200)
+        && (!('jobTitle' in d) || shortText(d.jobTitle, 200))
+        && d.overallConfidence is number
+        && (!('totalFillers' in d) || (d.totalFillers is int && d.totalFillers >= 0))
+        && (!('totalWords' in d) || (d.totalWords is int && d.totalWords >= 0))
+        && (!('avgWordsPerSecond' in d) || d.avgWordsPerSecond is number)
+        && (!('questionCount' in d) || (d.questionCount is int && d.questionCount >= 0 && d.questionCount <= 50))
+        && (!('topStrength' in d) || shortText(d.topStrength, 2000))
+        && (!('topImprovement' in d) || shortText(d.topImprovement, 2000))
+        && d.questions is list && d.questions.size() <= 50;
+    }
+    function validCv(d, uid) {
+      return d.keys().hasOnly(['company', 'jobTitle', 'timestamp',
+               'retentionExpiry', 'beforeScore', 'afterScore', 'source',
+               'dataSubjectUid', 'processingPurpose', 'thirdPartyProcessors',
+               'dataMinimised', 'designIndex', 'cvName', 'cvHeadline',
+               'cvSkills', 'cvSummary'])
+        && d.keys().hasAll(['company', 'jobTitle', 'timestamp',
+               'retentionExpiry', 'dataSubjectUid', 'processingPurpose',
+               'dataMinimised'])
+        && d.dataSubjectUid == uid
+        && d.dataMinimised == true
+        && d.processingPurpose in ['ats_optimisation', 'cv_builder']
+        && d.timestamp == request.time
+        // Set by the phone as "now + 30 days"; allow 2 days of clock drift.
+        && d.retentionExpiry is timestamp
+        && d.retentionExpiry <= request.time + duration.value(32, 'd')
+        && shortText(d.company, 200)
+        && shortText(d.jobTitle, 200)
+        && (!('source' in d) || d.source in ['revamp', 'build'])
+        && (!('thirdPartyProcessors' in d) || (d.thirdPartyProcessors is list && d.thirdPartyProcessors.size() <= 5))
+        && (!('beforeScore' in d) || d.beforeScore == null || d.beforeScore is map)
+        && (!('afterScore' in d) || d.afterScore == null || d.afterScore is map)
+        && (!('designIndex' in d) || validDesign(d.designIndex))
+        && (!('cvName' in d) || shortText(d.cvName, 200))
+        && (!('cvHeadline' in d) || shortText(d.cvHeadline, 300))
+        && (!('cvSummary' in d) || shortText(d.cvSummary, 5000))
+        && (!('cvSkills' in d) || (d.cvSkills is list && d.cvSkills.size() <= 100));
+    }
+
     // -- Promo codes: only the redeemPromoCode Cloud Function touches these --
     match /promo_codes/{document=**} {
       allow read, write: if false;

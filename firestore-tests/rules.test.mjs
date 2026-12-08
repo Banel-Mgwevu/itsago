@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import {
   initializeTestEnvironment, assertFails, assertSucceeds,
 } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, serverTimestamp } from 'firebase/firestore';
 
 let env;
 before(async () => {
@@ -82,6 +82,9 @@ test('regression: users read their own subscription, never write it', async () =
 
 test('regression: users can still write their own profile and sessions', async () => {
   await assertSucceeds(setDoc(doc(alice(), 'users/alice'), { name: 'Alice' }));
-  await assertSucceeds(setDoc(doc(alice(), 'users/alice/sessions/s1'), { timestamp: 1, company: 'X', overallConfidence: 70 }));
-  await assertFails(setDoc(doc(bob(), 'users/alice/sessions/s2'), { timestamp: 1 }));
+  // Session payloads are covered in detail in limits.test.mjs.
+  await assertSucceeds(setDoc(doc(alice(), 'users/alice/sessions/s1'),
+    { timestamp: serverTimestamp(), company: 'X', overallConfidence: 70, questions: [] }));
+  await assertFails(setDoc(doc(bob(), 'users/alice/sessions/s2'),
+    { timestamp: serverTimestamp(), company: 'X', overallConfidence: 70, questions: [] }));
 });
