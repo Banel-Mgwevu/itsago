@@ -17,6 +17,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'app_theme.dart';
+import 'network_check.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'ats_scoring_service.dart';
 import 'cv_storage_service.dart';
 import 'cv_documents.dart';
@@ -1069,7 +1071,7 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
       if (_gaps.isEmpty) _startGenerating();
     } on _NotCVException catch (e) {
       setState(() { _state = _S.upload; _docErrorType = e.docType; _docErrorMsg = e.message; _file = null; _fileName = ''; _fileExt = ''; });
-    } catch (e) { _err('Failed to process CV: $e'); }
+    } catch (e) { _err('Could not read your CV: $e', network: true); }
   }
 
   String _extractDocxText(Uint8List bytes) {
@@ -1266,7 +1268,7 @@ Max 5 gaps. Return ONLY the JSON.''';
       await _renderDesigns(_freeDesigns);
       if (mounted) setState(() => _state = _S.designPicker);
     } catch (e) {
-      _err('Could not create your CV designs: $e');
+      _err('Could not create your CV designs: $e', network: true);
     }
   }
 
@@ -1296,7 +1298,7 @@ Max 5 gaps. Return ONLY the JSON.''';
       if (!mounted) return;
       setState(() => _state = _S.designPicker);
       _saveSession();
-    } catch (e) { _err('Failed to generate CVs: $e'); }
+    } catch (e) { _err('Could not create your CVs: $e', network: true); }
   }
 
   /// CV content as text for scoring (without our own score fields).
@@ -1611,11 +1613,19 @@ Max 5 gaps. Return ONLY the JSON.''';
       ]));
   }
 
-  void _err(String msg) {
+  /// Shows a failure without technical detail (that's debug-only). For
+  /// steps that need the internet ([network]), says plainly when the
+  /// phone is offline.
+  Future<void> _err(String msg, {bool network = false}) async {
     if (!mounted) return;
     setState(() => _state = _S.upload);
+    final offline = network && !await NetworkCheck.isOnline(timeout: const Duration(seconds: 2));
+    if (!mounted) return;
+    final text = offline
+        ? 'You\'re offline. Connect to mobile data or Wi-Fi and try again.'
+        : kDebugMode ? msg : '${msg.split(':').first}. Please try again.';
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg, style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+      content: Text(text, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
       backgroundColor: AppColors.red, duration: const Duration(seconds: 4)));
   }
 
