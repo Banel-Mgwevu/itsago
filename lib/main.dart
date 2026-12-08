@@ -149,6 +149,11 @@ class _ItagoAppState extends State<ItagoApp> with WidgetsBindingObserver {
       title: 'ITSAGO - AI Interview Prep',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.theme,
+      // Respect the phone's text size, but cap it at 1.5x: beyond that the
+      // poster-style headings and fixed-height buttons stop fitting on
+      // small phones. (Video-call captions scale further on their own.)
+      builder: (context, child) => MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.5, child: child ?? const SizedBox.shrink()),
       home: const SplashScreen(),
     );
   }
