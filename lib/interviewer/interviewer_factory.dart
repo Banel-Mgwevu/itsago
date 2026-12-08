@@ -2,6 +2,7 @@ import 'interviewer_characters.dart';
 import 'fallback_renderer.dart';
 import 'interviewer_controller.dart';
 import 'interviewer_flags.dart';
+import 'interviewer_monitor.dart';
 import 'interviewer_renderer.dart';
 import 'interviewer_state.dart';
 import 'sprite/sprite_interviewer.dart';
@@ -23,7 +24,14 @@ class InterviewerFactory {
     int? seed,
     InterviewerCharacters? characters,
     void Function(String failedKind, Object error)? onFallback,
+    InterviewerMonitor monitor = const NoopInterviewerMonitor(),
   }) {
+    void fellBack(String kind, Object e) {
+      monitor.nonFatal('pack_failed', e);
+      monitor.fallback(kind, 'vector', 'pack_failed');
+      onFallback?.call(kind, e);
+    }
+
     const builtIn = InterviewerCharacters.builtIn;
     final InterviewerRenderer renderer;
     switch (flags.renderer) {
@@ -36,13 +44,14 @@ class InterviewerFactory {
           InterviewerRenderer vector() => VectorInterviewer(builtIn);
           if (selected == builtIn.id) return [vector];
           return [() => SpriteInterviewer(loader: chars.loader, preferredId: selected), vector];
-        }, onFallback: onFallback);
+        }, onFallback: fellBack);
     }
     return InterviewerController(
       renderer: renderer,
       name: builtIn.name,
       style: InterviewerStyle.parse(interviewStyle),
       seed: seed ?? DateTime.now().millisecondsSinceEpoch,
+      monitor: monitor,
     );
   }
 }

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../app_theme.dart';
 import 'interviewer_characters.dart';
+import 'interviewer_monitor.dart';
 
 /// Settings: choose which interviewer appears in video interviews. Only
 /// reachable when more than one valid character is installed.
@@ -45,7 +46,7 @@ class _CharacterPickerScreenState extends State<CharacterPickerScreen> {
     HapticFeedback.selectionClick();
     setState(() => _selected = o.id);
     await _chars.select(o.id);
-    widget.onSelected?.call(o.id);
+    (widget.onSelected ?? const FirebaseInterviewerMonitor().characterSelected)(o.id);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text('${o.name} will interview you next time.'),
@@ -92,6 +93,7 @@ class _CharacterPickerScreenState extends State<CharacterPickerScreen> {
       button: true,
       label: 'Interviewer ${o.name}${on ? ', selected' : ''}',
       excludeSemantics: true,
+      onTap: () => _choose(o),
       child: InkWell(
         onTap: () => _choose(o),
         child: Container(

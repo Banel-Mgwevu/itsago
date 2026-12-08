@@ -40,6 +40,13 @@ class SpeechAnimationSynchronizer {
   double _rate = 1.0; // timeline seconds per real second (device TTS)
   double? _lastBoundaryTime;
   double? _lastBoundaryPos;
+  bool _gotTiming = false; // any progress / word boundary for the active utterance
+  double _startedAt = 0;
+
+  /// Utterances (over a second long) that ended without any real timing
+  /// events, so the mouth ran on the text estimate alone (lip-sync
+  /// fallback). For monitoring.
+  int untimedUtterances = 0;
 
   bool get isSpeaking => _activeId != null;
   int? get activeUtterance => _activeId;
@@ -69,6 +76,8 @@ class SpeechAnimationSynchronizer {
         _rate = 1.0;
         _lastBoundaryTime = null;
         _lastBoundaryPos = null;
+        _gotTiming = false;
+        _startedAt = now;
         _anchorTime = now;
         _anchorPos = source == SpeechSource.cloudAudio ? -leadIn : 0;
         if (duration != null) _scaleTo(duration);
@@ -79,6 +88,7 @@ class SpeechAnimationSynchronizer {
       case SpeechProgress(:final position, :final duration):
         if (id != _activeId) return SpeechSignal.none;
         if (duration != null && !_scaledToAudio) _scaleTo(duration);
+        _gotTiming = true;
         _anchorPos = position.inMicroseconds / 1e6 - leadIn;
         _anchorTime = now;
         return SpeechSignal.none;
@@ -95,6 +105,7 @@ class SpeechAnimationSynchronizer {
           final measured = ((pos - lastP) / (now - lastT)).clamp(0.5, 2.0);
           _rate = _rate * 0.6 + measured * 0.4;
         }
+        _gotTiming = true;
         _lastBoundaryTime = now;
         _lastBoundaryPos = pos;
         _anchorPos = pos;
@@ -107,6 +118,7 @@ class SpeechAnimationSynchronizer {
           _pendingText = null;
         }
         if (id != _activeId) return id == _latestId ? SpeechSignal.ended : SpeechSignal.none;
+        if (!_gotTiming && !e.interrupted && !e.failed && now - _startedAt > 1.0) untimedUtterances++;
         _clearActive();
         return SpeechSignal.ended;
     }

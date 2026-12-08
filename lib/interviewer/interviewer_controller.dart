@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../app_log.dart';
 import 'interviewer_behavior.dart';
+import 'interviewer_monitor.dart';
 import 'interviewer_pose.dart';
 import 'interviewer_renderer.dart';
 import 'interviewer_state.dart';
@@ -42,6 +43,7 @@ class InterviewerController {
     InterviewerStyle style = InterviewerStyle.friendly,
     int seed = 0,
     bool reduceMotion = false,
+    this.monitor = const NoopInterviewerMonitor(),
   })  : _fallbackName = name,
         _behavior = InterviewerBehavior(seed: seed, reduceMotion: reduceMotion),
         _machine = InterviewerStateMachine() {
@@ -51,6 +53,10 @@ class InterviewerController {
   }
 
   final InterviewerRenderer renderer;
+
+  /// Crashlytics / Analytics hooks (no personal data).
+  final InterviewerMonitor monitor;
+  bool _lipSyncReported = false;
 
   final String _fallbackName;
 
@@ -106,6 +112,7 @@ class InterviewerController {
       await renderer.initialize().timeout(timeout);
       if (_disposed) return false;
       _setState(InterviewerState.idle);
+      monitor.rendererShown(renderer.kind, renderer.characterId);
       return true;
     } on TimeoutException catch (e, s) {
       reportFailure('timeout', e, s);
@@ -126,6 +133,11 @@ class InterviewerController {
   void onSpeechEvent(InterviewerSpeechEvent e) {
     if (_disposed) return;
     final signal = sync.handle(e, _now);
+    if (!_lipSyncReported && sync.untimedUtterances > 0) {
+      // Real audio timing never arrived: the mouth ran on the estimate.
+      _lipSyncReported = true; // once per interview
+      monitor.nonFatal('lipsync_fallback', StateError('no timing events from ${sync.source.name}'));
+    }
     switch (signal) {
       case SpeechSignal.requested:
         // Audio is being prepared. Not a state change on its own: after an
@@ -195,6 +207,9 @@ class InterviewerController {
   void reportFailure(String reason, Object error, [StackTrace? stack]) {
     if (failure.value != null || _disposed) return;
     appLog('Interviewer: $reason failure - $error');
+    final kind = renderer.kind;
+    monitor.nonFatal(switch (reason) { 'init' => 'renderer_init', 'timeout' => 'renderer_timeout', _ => reason }, error, stack);
+    monitor.fallback(kind, 'voice', reason);
     _setState(InterviewerState.error);
     speaking.value = false;
     sync.reset();

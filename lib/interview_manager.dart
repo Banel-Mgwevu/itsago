@@ -913,7 +913,8 @@ class InterviewManager {
     final avg = scored.isEmpty ? 0 : (scored.fold<double>(0,
         (v, r) => v + ((r['confidence'] as num?)?.toDouble() ?? 0)) / scored.length).round();
     Analytics.interviewCompleted(
-        questions: _results.length, scored: scored.length, avgScore: avg);
+        questions: _results.length, scored: scored.length, avgScore: avg,
+        interviewer: animatedInterviewer ? 'animated' : _avatarLive ? 'anam' : 'voice');
   }
 
   /// Waits (bounded) for every answer's background review, then marks any
