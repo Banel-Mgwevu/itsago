@@ -63,6 +63,31 @@ class ProgressService {
     } catch (_) { return []; }
   }
 
+  /// How many interviews were saved before now, and the best overall
+  /// score among them. Read-only. Ignores a session this phone is still
+  /// saving, so it can be called while the new one is being written.
+  /// Null if it can't be loaded (signed out, offline).
+  static Future<({int count, double? best})?> getHistorySummary() async {
+    final uid = _uid;
+    if (uid == null) return null;
+    try {
+      final col = _db.collection('users').doc(uid).collection('sessions');
+      final results = await Future.wait([
+        col.count().get(),
+        col.orderBy('overallConfidence', descending: true).limit(3).get(),
+      ]);
+      final count = (results[0] as AggregateQuerySnapshot).count ?? 0;
+      final top = (results[1] as QuerySnapshot<Map<String, dynamic>>).docs
+          .where((d) => !d.metadata.hasPendingWrites)
+          .map((d) => d.data()['overallConfidence'])
+          .whereType<num>()
+          .where((v) => v.isFinite);
+      return (count: count, best: top.isEmpty ? null : top.first.toDouble());
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<Map<String, dynamic>> getStats() async {
     final sessions = await getSessions(limit: 30);
     if (sessions.isEmpty) {
