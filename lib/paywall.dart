@@ -757,13 +757,15 @@ class _PromoCodeDialogState extends State<_PromoCodeDialog> {
       final res = await CloudFunctionService.redeemPromoCode(code);
       if (!mounted) return;
       if (res['ok'] == true) {
-        Analytics.promoRedeemed(code);
+        Analytics.promoRedeemed(success: true);
         Navigator.of(context).pop(true);
         return;
       }
+      Analytics.promoRedeemed(success: false);
       setState(() { _busy = false; _error = "Eish, that code didn't work. Check it and try again."; });
     } on FirebaseFunctionsException catch (e) {
       if (!mounted) return;
+      Analytics.promoRedeemed(success: false);
       final msg = e.code == 'not-found'
           ? "That code isn't valid. If it's a Google Play code, tap Subscribe "
             "and choose 'Redeem code' in Google Play."
@@ -771,6 +773,7 @@ class _PromoCodeDialogState extends State<_PromoCodeDialog> {
       setState(() { _busy = false; _error = msg; });
     } catch (_) {
       if (!mounted) return;
+      Analytics.promoRedeemed(success: false);
       setState(() {
         _busy = false;
         _error = "Couldn't check the code. Check your data or Wi-Fi and try again.";
