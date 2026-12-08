@@ -6,7 +6,7 @@
     <!-- Microphone permission for speech recognition -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     
-    <!-- Internet permission for OpenAI API calls -->
+    <!-- Internet: Firebase and the app's Cloud Functions -->
     <uses-permission android:name="android.permission.INTERNET" />
     
     <!-- Network state permission to check connectivity -->
@@ -17,18 +17,12 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
-    <uses-permission android:name="com.android.vending.BILLING" />
     
-    <!-- For Android 13+ notification permission -->
+    <!-- Android 13+: practice reminders (asked after the first finished interview).
+         Reminders are scheduled inexactly, so no exact-alarm permission. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     
-    <!-- Additional permissions for better notification handling -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <meta-data
     android:name="com.google.android.gms.version"
