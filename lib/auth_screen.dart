@@ -13,6 +13,7 @@ import 'app_theme.dart';
 import 'terms_screen.dart';
 import 'privacy_policy_detail_screen.dart';
 import 'main_menu_screen.dart';
+import 'consent_service.dart';
 
 class AuthScreen extends StatefulWidget {
   final List<CameraDescription> cameras;
@@ -37,6 +38,10 @@ class _AuthScreenState extends State<AuthScreen>
   String? _loadingProvider; // 'google' | 'microsoft' | null
   bool get _loading => _loadingProvider != null;
   bool _consentChecked = false;
+  bool _ageConfirmed = false;
+
+  /// Both required boxes are ticked: privacy/AI consent and the age check.
+  bool get _canSignIn => _consentChecked && _ageConfirmed;
   final _googleSignIn = GoogleSignIn(scopes: ['email', 'profile']);
 
   @override
@@ -81,6 +86,8 @@ class _AuthScreenState extends State<AuthScreen>
     await prefs.setBool('privacy_consent_accepted', true);
     await prefs.setString(
         'privacy_consent_accepted_at', DateTime.now().toIso8601String());
+    // Server-side record of the Terms, Privacy and AI-consent versions.
+    await ConsentService.recordAcceptance();
 
     final uid = user?.uid;
     final pendingJson = prefs.getString('pending_profile_data');
@@ -102,7 +109,7 @@ class _AuthScreenState extends State<AuthScreen>
   }
 
   Future<void> _signInGoogle() async {
-    if (_loading || !_consentChecked) return;
+    if (_loading || !_canSignIn) return;
     setState(() => _loadingProvider = 'google');
     try {
       final acct = await _googleSignIn.signIn();
@@ -129,7 +136,7 @@ class _AuthScreenState extends State<AuthScreen>
   /// Sign in with Apple - iPhone only. Required by App Store guideline 4.8
   /// because the app offers Google and Microsoft sign-in.
   Future<void> _signInApple() async {
-    if (_loading || !_consentChecked) return;
+    if (_loading || !_canSignIn) return;
     setState(() => _loadingProvider = 'apple');
     try {
       final provider = AppleAuthProvider()
@@ -158,7 +165,7 @@ class _AuthScreenState extends State<AuthScreen>
   }
 
   Future<void> _signInMicrosoft() async {
-    if (_loading || !_consentChecked) return;
+    if (_loading || !_canSignIn) return;
     setState(() => _loadingProvider = 'microsoft');
     try {
       final provider = OAuthProvider('microsoft.com')
@@ -336,22 +343,53 @@ class _AuthScreenState extends State<AuthScreen>
                           style: const TextStyle(fontWeight: FontWeight.w800,
                             color: AppColors.blue, decoration: TextDecoration.underline),
                           recognizer: (TapGestureRecognizer()..onTap = _openPrivacyPolicy)),
+                        const TextSpan(text: ', and I accept the '),
+                        TextSpan(text: 'Terms of Use',
+                          style: const TextStyle(fontWeight: FontWeight.w800,
+                            color: AppColors.blue, decoration: TextDecoration.underline),
+                          recognizer: (TapGestureRecognizer()..onTap = _openTerms)),
                         const TextSpan(text: '.'),
                       ]))),
                   ])),
+
+                const SizedBox(height: 14),
+
+                // Age check - required (Terms: 18+, or 16-17 with consent).
+                Semantics(
+                  checked: _ageConfirmed,
+                  label: "I'm 18 or older, or 16–17 with my parent or guardian's consent.",
+                  excludeSemantics: true,
+                  onTap: () => setState(() => _ageConfirmed = !_ageConfirmed),
+                  child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setState(() => _ageConfirmed = !_ageConfirmed),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Container(width: 22, height: 22,
+                      margin: const EdgeInsets.only(top: 2),
+                      decoration: BoxDecoration(
+                        color: _ageConfirmed ? AppColors.ink : Colors.white,
+                        border: Border.all(color: AppColors.ink, width: 2)),
+                      child: _ageConfirmed
+                        ? const Icon(Icons.check_rounded, color: Colors.white, size: 15)
+                        : null),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(
+                      "I'm 18 or older, or 16–17 with my parent or guardian's consent.",
+                      style: AppText.caption.copyWith(height: 1.45, color: AppColors.ink))),
+                  ]))),
 
                 const SizedBox(height: 20),
 
                 // Apple sign-in button - iPhone only, shown first as Apple expects
                 if (Platform.isIOS) ...[
                   GestureDetector(
-                    onTap: (_loading || !_consentChecked) ? null : _signInApple,
+                    onTap: (_loading || !_canSignIn) ? null : _signInApple,
                     child: Container(
                       width: double.infinity, height: 56,
                       decoration: BoxDecoration(
-                        color: (_loading || !_consentChecked) ? AppColors.dim : Colors.black,
+                        color: (_loading || !_canSignIn) ? AppColors.dim : Colors.black,
                         border: AppBorders.ink2,
-                        boxShadow: (_loading || !_consentChecked)
+                        boxShadow: (_loading || !_canSignIn)
                           ? null : const [AppShadows.hard4]),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -367,20 +405,20 @@ class _AuthScreenState extends State<AuthScreen>
 
                 // Google sign-in button
                 GestureDetector(
-                  onTap: (_loading || !_consentChecked) ? null : _signInGoogle,
+                  onTap: (_loading || !_canSignIn) ? null : _signInGoogle,
                   child: Container(
                     width: double.infinity, height: 56,
                     decoration: BoxDecoration(
-                      color: (_loading || !_consentChecked) ? AppColors.dim : AppColors.white,
+                      color: (_loading || !_canSignIn) ? AppColors.dim : AppColors.white,
                       border: AppBorders.ink2,
-                      boxShadow: (_loading || !_consentChecked)
+                      boxShadow: (_loading || !_canSignIn)
                         ? null : const [AppShadows.hard4]),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                       Container(width: 32, height: 32,
                         decoration: BoxDecoration(
-                          color: (_loading || !_consentChecked)
+                          color: (_loading || !_canSignIn)
                             ? AppColors.dim
                             : const Color(0xFFEA4335),
                           border: Border.all(
@@ -393,7 +431,7 @@ class _AuthScreenState extends State<AuthScreen>
                       const SizedBox(width: 12),
                       Text('CONTINUE WITH GOOGLE',
                         style: AppText.button.copyWith(
-                          color: (_loading || !_consentChecked)
+                          color: (_loading || !_canSignIn)
                             ? Colors.white : AppColors.ink,
                           letterSpacing: 1.5)),
                     ]))),
@@ -402,13 +440,13 @@ class _AuthScreenState extends State<AuthScreen>
 
                 // Microsoft / Outlook sign-in button
                 GestureDetector(
-                  onTap: (_loading || !_consentChecked) ? null : _signInMicrosoft,
+                  onTap: (_loading || !_canSignIn) ? null : _signInMicrosoft,
                   child: Container(
                     width: double.infinity, height: 56,
                     decoration: BoxDecoration(
-                      color: (_loading || !_consentChecked) ? AppColors.dim : AppColors.white,
+                      color: (_loading || !_canSignIn) ? AppColors.dim : AppColors.white,
                       border: AppBorders.ink2,
-                      boxShadow: (_loading || !_consentChecked)
+                      boxShadow: (_loading || !_canSignIn)
                         ? null : const [AppShadows.hard4]),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -416,11 +454,11 @@ class _AuthScreenState extends State<AuthScreen>
                       Container(width: 32, height: 32,
                         padding: const EdgeInsets.all(4),
                         decoration: BoxDecoration(
-                          color: (_loading || !_consentChecked)
+                          color: (_loading || !_canSignIn)
                             ? AppColors.dim : Colors.white,
                           border: Border.all(
                             color: AppColors.ink, width: 1.5)),
-                        child: (_loading || !_consentChecked)
+                        child: (_loading || !_canSignIn)
                           ? null
                           : GridView.count(
                               crossAxisCount: 2,
@@ -435,7 +473,7 @@ class _AuthScreenState extends State<AuthScreen>
                       const SizedBox(width: 12),
                       Text('CONTINUE WITH OUTLOOK',
                         style: AppText.button.copyWith(
-                          color: (_loading || !_consentChecked)
+                          color: (_loading || !_canSignIn)
                             ? Colors.white : AppColors.ink,
                           letterSpacing: 1.5)),
                     ]))),
