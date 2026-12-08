@@ -17,6 +17,7 @@ import 'cv_builder_choice_screen.dart';
 import 'purchase_service.dart';
 import 'interviewer/character_picker_screen.dart';
 import 'interviewer/interviewer_characters.dart';
+import 'terms_update_sheet.dart';
 
 // Short aliases for the design-system colours used throughout this screen.
 const Color _ink   = AppColors.ink;
@@ -61,6 +62,7 @@ class _MainMenuScreenState extends State<MainMenuScreen>
       _checkMaintenance();
       _checkAnnouncement();
       _checkPremiumWelcome();
+      TermsUpdateSheet.showIfNeeded(context);
     });
   }
 
