@@ -565,7 +565,10 @@ class _MainMenuScreenState extends State<MainMenuScreen>
     backgroundColor: Colors.white,
     child: Column(children: [
       _drawerHeader(),
-      Expanded(child: Column(children: [
+      // Scrolls on short phones and at large text; the footer still sits at
+      // the bottom when there is room.
+      Expanded(child: CustomScrollView(slivers: [SliverFillRemaining(hasScrollBody: false,
+        child: Column(children: [
         const SizedBox(height: 16),
         _dItem(icon: Icons.video_camera_front_rounded, title: 'PRACTICE INTERVIEW',
           sub: 'Practice video interview', accent: _red,
@@ -607,7 +610,7 @@ class _MainMenuScreenState extends State<MainMenuScreen>
           onTap: () { Navigator.pop(context); Navigator.push(context, MaterialPageRoute(builder: (_) => const PrivacyRightsScreen())); }),
         const Spacer(),
         _drawerFooter(),
-      ])),
+      ]))])),
     ]));
 
   Widget _drawerHeader() => Container(
@@ -652,8 +655,14 @@ class _MainMenuScreenState extends State<MainMenuScreen>
     final isAmb = accent == _amber;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: GestureDetector(
+      child: Semantics(
+        button: true,
+        label: '$title. $sub',
+        excludeSemantics: true,
         onTap: onTap,
+        child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () { HapticFeedback.selectionClick(); onTap(); },
         child: Container(
           decoration: BoxDecoration(
             color: Colors.white,
@@ -684,7 +693,7 @@ class _MainMenuScreenState extends State<MainMenuScreen>
               ]))),
             Container(width: 24, height: 58, color: _ink,
               child: Center(child: Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 16))),
-          ]))));
+          ])))));
   }
 
   Widget _drawerFooter() => Container(
