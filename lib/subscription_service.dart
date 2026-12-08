@@ -35,6 +35,22 @@ class SubscriptionService {
       StreamController<SubscriptionEvent>.broadcast();
   Stream<SubscriptionEvent> get events => _events.stream;
 
+  /// iPhone/iPad: Apple's own sheet for App Store offer codes (made in App
+  /// Store Connect). A redeemed code arrives as a normal purchase through
+  /// the purchase stream and is verified like any other. Returns false if
+  /// the sheet couldn't be shown.
+  Future<bool> presentOfferCodeSheet() async {
+    if (!Platform.isIOS) return false;
+    try {
+      await _inAppPurchase
+          .getPlatformAddition<InAppPurchaseStoreKitPlatformAddition>()
+          .presentCodeRedemptionSheet();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// The R80/month base plan as loaded from Google Play (null until loaded).
   ProductDetails? get monthlyProduct => _findPlan(monthlyBasePlanId);
 
