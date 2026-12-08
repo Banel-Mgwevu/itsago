@@ -15,6 +15,7 @@ import 'about_screen.dart';
 import 'privacy_rights_screen.dart';
 import 'cv_builder_choice_screen.dart';
 import 'purchase_service.dart';
+import 'terms_update_sheet.dart';
 
 const Color _ink   = Color(0xFF1A1C2A);
 const Color _red   = Color(0xFFCC3B30);
@@ -52,6 +53,7 @@ class _MainMenuScreenState extends State<MainMenuScreen>
       _checkMaintenance();
       _checkAnnouncement();
       _checkPremiumWelcome();
+      TermsUpdateSheet.showIfNeeded(context);
     });
   }
 
