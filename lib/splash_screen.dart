@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'dart:async';
+import 'dart:math';
 import 'app_theme.dart';
+import 'celebration.dart';
 import 'main.dart';
 import 'main_menu_screen.dart';
 import 'onboarding_screen.dart';
@@ -10,6 +12,19 @@ import 'notification_service.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
+
+  /// Shortest time the splash is shown. Startup work (AppStartup.ready)
+  /// runs in parallel from main(); the splash leaves when both are done.
+  static const Duration minimumTime = Duration(milliseconds: 1400);
+
+  /// One is picked at random on each launch.
+  static const List<String> taglines = [
+    'Your next job starts here.',
+    'Practise today. Get hired tomorrow.',
+    'Interview ready in minutes.',
+    'Your career coach, in your pocket.',
+  ];
+
   @override
   State<SplashScreen> createState() => _SplashScreenState();
 }
@@ -17,55 +32,41 @@ class SplashScreen extends StatefulWidget {
 class _SplashScreenState extends State<SplashScreen>
     with TickerProviderStateMixin {
 
-  late final AnimationController _logoCtrl = AnimationController(
-    vsync: this, duration: const Duration(milliseconds: 1100));
-  late final AnimationController _textCtrl = AnimationController(
+  /// Logo, name and background shapes ease in together (900 ms).
+  late final AnimationController _introCtrl = AnimationController(
     vsync: this, duration: const Duration(milliseconds: 900));
-  late final AnimationController _geoCtrl = AnimationController(
-    vsync: this, duration: const Duration(milliseconds: 1400));
-  late final AnimationController _pulseCtrl = AnimationController(
-    vsync: this, duration: const Duration(milliseconds: 1800));
+  /// The three loading dots.
+  late final AnimationController _dotsCtrl = AnimationController(
+    vsync: this, duration: const Duration(milliseconds: 1200));
 
-  late final Animation<double> _logoScale =
-      Tween<double>(begin: 0, end: 1).animate(
-          CurvedAnimation(parent: _logoCtrl, curve: Curves.elasticOut));
-  late final Animation<double> _logoOpacity =
-      Tween<double>(begin: 0, end: 1).animate(
-          CurvedAnimation(parent: _logoCtrl,
-              curve: const Interval(0, 0.7, curve: Curves.easeOut)));
-  late final Animation<double> _textOpacity =
-      Tween<double>(begin: 0, end: 1).animate(
-          CurvedAnimation(parent: _textCtrl, curve: Curves.easeOut));
-  late final Animation<double> _textSlide =
-      Tween<double>(begin: 28, end: 0).animate(
-          CurvedAnimation(parent: _textCtrl, curve: Curves.easeOut));
-  late final Animation<double> _geoAnim =
-      Tween<double>(begin: 0, end: 1).animate(
-          CurvedAnimation(parent: _geoCtrl, curve: Curves.easeOut));
-  late final Animation<double> _lineAnim =
-      Tween<double>(begin: 0, end: 1).animate(
-          CurvedAnimation(parent: _geoCtrl,
-              curve: const Interval(0.5, 1.0, curve: Curves.easeOut)));
-  late final Animation<double> _pulse =
-      Tween<double>(begin: 0.92, end: 1.0).animate(
-          CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut));
+  late final Animation<double> _logoScale = Tween<double>(begin: 0.86, end: 1).animate(
+    CurvedAnimation(parent: _introCtrl, curve: const Interval(0, 0.7, curve: Curves.easeOutBack)));
+  late final Animation<double> _logoOpacity = CurvedAnimation(
+    parent: _introCtrl, curve: const Interval(0, 0.5, curve: Curves.easeOut));
+  late final Animation<double> _textOpacity = CurvedAnimation(
+    parent: _introCtrl, curve: const Interval(0.3, 0.9, curve: Curves.easeOut));
+  late final Animation<double> _textSlide = Tween<double>(begin: 16, end: 0).animate(
+    CurvedAnimation(parent: _introCtrl, curve: const Interval(0.3, 0.9, curve: Curves.easeOutCubic)));
+  late final Animation<double> _geoAnim = CurvedAnimation(
+    parent: _introCtrl, curve: Curves.easeOut);
+
+  final String _tagline =
+      SplashScreen.taglines[Random().nextInt(SplashScreen.taglines.length)];
+  final Future<void> _minimum = Future.delayed(SplashScreen.minimumTime);
+  bool _started = false;
 
   @override
-  void initState() {
-    super.initState();
-    _runSequence();
-  }
-
-  Future<void> _runSequence() async {
-    _geoCtrl.forward();
-    await Future.delayed(const Duration(milliseconds: 250));
-    _logoCtrl.forward();
-    await Future.delayed(const Duration(milliseconds: 500));
-    _textCtrl.forward();
-    await Future.delayed(const Duration(milliseconds: 350));
-    _pulseCtrl.repeat(reverse: true);
-    await Future.delayed(const Duration(milliseconds: 1800));
-    if (mounted) _navigate();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (AppMotion.reduced(context)) {
+      _introCtrl.value = 1;          // calm, static version
+    } else {
+      _introCtrl.forward();
+      _dotsCtrl.repeat();
+    }
+    _minimum.then((_) { if (mounted) _navigate(); });
   }
 
   Future<void> _navigate() async {
@@ -89,7 +90,7 @@ class _SplashScreenState extends State<SplashScreen>
             : OnboardingScreen(cameras: cameras),
         transitionsBuilder: (_, a, __, child) =>
             FadeTransition(opacity: a, child: child),
-        transitionDuration: const Duration(milliseconds: 600)));
+        transitionDuration: const Duration(milliseconds: 400)));
     } catch (e) {
       if (mounted) {
         Navigator.of(context).pushReplacement(PageRouteBuilder(
@@ -103,156 +104,126 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   void dispose() {
-    _logoCtrl.dispose(); _textCtrl.dispose();
-    _geoCtrl.dispose();  _pulseCtrl.dispose();
+    _introCtrl.dispose();
+    _dotsCtrl.dispose();
     super.dispose();
   }
+
+  Widget _logo() => Container(
+    width: 110, height: 110,
+    decoration: const BoxDecoration(
+      color: AppColors.white,
+      border: AppBorders.ink3,
+      boxShadow: [AppShadows.hard5]),
+    child: Stack(children: [
+      // Amber block, bottom left
+      Positioned(bottom: 0, left: 0,
+        child: Container(width: 36, height: 36, color: AppColors.amber)),
+      // Red dot, top right
+      Positioned(top: 14, right: 14,
+        child: Container(width: 16, height: 16,
+          decoration: const BoxDecoration(color: AppColors.red, shape: BoxShape.circle))),
+      // Blue dot, top left
+      Positioned(top: 14, left: 14,
+        child: Container(width: 8, height: 8,
+          decoration: const BoxDecoration(color: AppColors.blue, shape: BoxShape.circle))),
+      Center(child: Text('I',
+        style: AppText.display.copyWith(fontSize: 46, letterSpacing: 2))),
+    ]));
+
+  Widget _dots() => Row(
+    mainAxisAlignment: MainAxisAlignment.center,
+    children: List.generate(3, (i) {
+      final v = (1 - ((_dotsCtrl.value - i * 0.2) % 1.0) * 2).abs().clamp(0.0, 1.0);
+      return Container(
+        margin: const EdgeInsets.symmetric(horizontal: 4),
+        width: 7, height: 7,
+        decoration: BoxDecoration(
+          color: AppColors.inkAt(0.25 + (1 - v) * 0.6),
+          shape: BoxShape.circle));
+    }));
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.cream,
       body: AnimatedBuilder(
-        animation: Listenable.merge([_logoCtrl, _textCtrl, _geoCtrl, _pulseCtrl]),
+        animation: Listenable.merge([_introCtrl, _dotsCtrl]),
         builder: (_, __) => Stack(children: [
-          // Ã¢â€â‚¬Ã¢â€â‚¬ Geometric background Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
-          // Red rule Ã¢â‚¬â€ top left
+          // - Geometric background -
+          // Red rule, top left
           Positioned(top: 72, left: 36,
             child: Opacity(opacity: _geoAnim.value,
-              child: Container(
-                width: 56 * _geoAnim.value, height: 4,
-                color: AppColors.red))),
-          // Amber circle Ã¢â‚¬â€ top right bleed
+              child: Container(width: 56 * _geoAnim.value, height: 4, color: AppColors.red))),
+          // Amber circle, top right bleed
           Positioned(top: -44, right: -44,
-            child: Transform.scale(scale: _geoAnim.value,
+            child: Opacity(opacity: _geoAnim.value,
               child: Container(width: 130, height: 130,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: AppColors.amber.withValues(alpha: 0.18),
-                  border: Border.all(
-                    color: AppColors.amber.withValues(alpha: 0.35), width: 1.5))))),
-          // Blue rectangle Ã¢â‚¬â€ mid left
+                  border: Border.all(color: AppColors.amber.withValues(alpha: 0.35), width: 1.5))))),
+          // Blue rectangle, mid left
           Positioned(top: 220, left: -24,
             child: Opacity(opacity: _geoAnim.value,
-              child: Container(
-                width: 56, height: 14,
+              child: Container(width: 56, height: 14,
                 color: AppColors.blue.withValues(alpha: 0.25)))),
-          // Ink small square
-          Positioned(top: 290, left: 56,
-            child: Transform.scale(scale: _geoAnim.value,
-              child: Container(width: 10, height: 10, color: AppColors.ink))),
-          // Vertical ink rule Ã¢â‚¬â€ left
-          Positioned(top: 152, left: 28,
-            child: Opacity(opacity: _lineAnim.value,
-              child: Container(
-                width: 2.5,
-                height: 52 * _lineAnim.value,
-                color: AppColors.inkAt(0.35)))),
-          // Horizontal ink rule Ã¢â‚¬â€ bottom right
-          Positioned(bottom: 180, right: 36,
-            child: Opacity(opacity: _lineAnim.value,
-              child: Container(
-                width: 72 * _lineAnim.value, height: 2.5,
-                color: AppColors.inkAt(0.25)))),
-          // Red small dot Ã¢â‚¬â€ bottom left
-          Positioned(bottom: 140, left: 52,
-            child: Transform.scale(scale: _geoAnim.value,
+          // Red small dot, bottom left
+          Positioned(bottom: 200, left: 52,
+            child: Opacity(opacity: _geoAnim.value,
               child: Container(width: 8, height: 8,
-                decoration: const BoxDecoration(
-                  color: AppColors.red, shape: BoxShape.circle)))),
+                decoration: const BoxDecoration(color: AppColors.red, shape: BoxShape.circle)))),
 
-          // Ã¢â€â‚¬Ã¢â€â‚¬ Main content Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
-          Center(child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // Logo box
-              Transform.scale(
-                scale: _logoScale.value * _pulse.value,
-                child: Opacity(opacity: _logoOpacity.value,
-                  child: Container(
-                    width: 110, height: 110,
-                    decoration: const BoxDecoration(
-                      color: AppColors.white,
-                      border: AppBorders.ink3,
-                      boxShadow: [AppShadows.hard5]),
-                    child: Stack(children: [
-                      // Amber block Ã¢â‚¬â€ bottom left
-                      Positioned(bottom: 0, left: 0,
-                        child: Container(width: 36, height: 36,
-                          color: AppColors.amber)),
-                      // Red dot Ã¢â‚¬â€ top right
-                      Positioned(top: 14, right: 14,
-                        child: Container(width: 16, height: 16,
-                          decoration: const BoxDecoration(
-                            color: AppColors.red,
-                            shape: BoxShape.circle))),
-                      // Blue dot Ã¢â‚¬â€ top left
-                      Positioned(top: 14, left: 14,
-                        child: Container(width: 8, height: 8,
-                          decoration: const BoxDecoration(
-                            color: AppColors.blue,
-                            shape: BoxShape.circle))),
-                      // Letter
-                      Center(child: Text('I',
-                        style: AppText.display.copyWith(
-                          fontSize: 46, letterSpacing: 2))),
-                    ])))),
+          // - Content -
+          SafeArea(child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Column(children: [
+              Expanded(child: Center(child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Opacity(opacity: _logoOpacity.value,
+                    child: Transform.scale(scale: _logoScale.value, child: _logo())),
+                  const SizedBox(height: 32),
+                  Opacity(opacity: _textOpacity.value,
+                    child: Transform.translate(
+                      offset: Offset(0, _textSlide.value),
+                      child: Column(children: [
+                        Text('ITSAGO',
+                          style: AppText.display.copyWith(letterSpacing: 7, fontSize: 40)),
+                        const SizedBox(height: 10),
+                        Row(mainAxisSize: MainAxisSize.min, children: [
+                          Container(width: 32, height: 3, color: AppColors.red),
+                          Container(width: 32, height: 3, color: AppColors.amber),
+                          Container(width: 32, height: 3, color: AppColors.blue),
+                        ]),
+                        const SizedBox(height: 12),
+                        Text('AI INTERVIEW PREP',
+                          style: AppText.label.copyWith(color: AppColors.ink, fontSize: 10)),
+                      ]))),
+                ])))),
 
-              const SizedBox(height: 36),
-
-              // App name
-              Transform.translate(
-                offset: Offset(0, _textSlide.value),
-                child: Opacity(opacity: _textOpacity.value,
-                  child: Column(children: [
-                    Text('ITSAGO',
-                      style: AppText.display.copyWith(letterSpacing: 7, fontSize: 40)),
-                    const SizedBox(height: 10),
-                    // Colour rule
-                    Row(mainAxisSize: MainAxisSize.min, children: [
-                      Container(width: 32, height: 3, color: AppColors.red),
-                      Container(width: 32, height: 3, color: AppColors.amber),
-                      Container(width: 32, height: 3, color: AppColors.blue),
-                    ]),
-                    const SizedBox(height: 12),
-                    Text('AI INTERVIEW PREP',
-                      style: AppText.label.copyWith(color: AppColors.dim, fontSize: 10)),
-                  ]))),
-
-              const SizedBox(height: 56),
-
-              // Loading dots
+              // - Bottom: tagline, origin, loading dots -
               Opacity(opacity: _textOpacity.value,
-                child: Column(children: [
-                  Row(mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(3, (i) {
-                      double v = ((_pulseCtrl.value - i * 0.28) % 1.0).clamp(0.0, 1.0);
-                      return Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 4),
-                        width: 7, height: 7,
-                        decoration: BoxDecoration(
-                          color: AppColors.inkAt(0.25 + v * 0.75),
-                          shape: BoxShape.circle));
-                    })),
-                  const SizedBox(height: 10),
-                  Text('INITIALISING',
-                    style: AppText.label.copyWith(color: AppColors.dim)),
-                ])),
-            ])),
-
-          // - Bottom tagline -
-          Positioned(left: 0, right: 0, bottom: 48,
-            child: Opacity(opacity: _textOpacity.value,
-              child: Transform.translate(
-                offset: Offset(0, _textSlide.value),
-                child: Center(child: Text(
-                  'Get the job. Change your story.',
-                  textAlign: TextAlign.center,
-                  style: AppText.body.copyWith(
-                    color: AppColors.dim,
-                    fontWeight: FontWeight.w700,
-                    fontStyle: FontStyle.italic,
-                    letterSpacing: 0.2)))))),
+                child: Semantics(
+                  container: true,
+                  label: 'Loading. $_tagline Made in South Africa.',
+                  excludeSemantics: true,
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Text(_tagline,
+                      textAlign: TextAlign.center,
+                      style: AppText.body.copyWith(
+                        color: AppColors.ink,
+                        fontWeight: FontWeight.w700,
+                        height: 1.3)),
+                    const SizedBox(height: 6),
+                    Text('Made in South Africa 🇿🇦',
+                      textAlign: TextAlign.center,
+                      style: AppText.caption.copyWith(color: AppColors.inkAt(0.8))),
+                    const SizedBox(height: 16),
+                    _dots(),
+                    const SizedBox(height: 28),
+                  ]))),
+            ]))),
         ]),
       ),
     );
