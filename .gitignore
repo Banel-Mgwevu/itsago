@@ -72,3 +72,17 @@ linux/build/
 
 # Firebase config file (contains secrets)
 lib/firebase_options.dart
+
+# Signing material and secrets: never commit (see docs/app-audit.md SEC-1/SEC-2).
+# Note: files already tracked stay tracked until removed with `git rm --cached`.
+*.jks
+*.keystore
+*.p8
+*.p12
+*.pem
+key.properties
+android/key.properties
+keystore-details.txt
+.env
+.env.*
+*service-account*.json
