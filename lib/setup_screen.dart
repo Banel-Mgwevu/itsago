@@ -4,6 +4,7 @@ import 'app_theme.dart';
 import 'loading_screen.dart';
 import 'paywall.dart';
 import 'notification_service.dart';
+import 'mic_permission.dart';
 import 'analytics_service.dart';
 
 class SetupScreen extends StatefulWidget {
@@ -56,8 +57,10 @@ class _SetupScreenState extends State<SetupScreen>
 
     _starting = true;
     final allowed = await Paywall.ensureAccess(context, PaywallFeature.interview);
+    // No microphone, no interview: explain and offer Settings instead.
+    final micOk = allowed && mounted && await MicPermission.ensure(context);
     _starting = false;
-    if (!allowed || !mounted) return;
+    if (!allowed || !micOk || !mounted) return;
     Analytics.interviewStarted(_showRole && _roleCtrl.text.trim().isNotEmpty);
     NotificationService().rememberPractice(
       role: _showRole ? _roleCtrl.text.trim() : null,

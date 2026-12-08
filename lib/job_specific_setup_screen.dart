@@ -4,6 +4,7 @@ import 'app_theme.dart';
 import 'loading_screen.dart';
 import 'paywall.dart';
 import 'notification_service.dart';
+import 'mic_permission.dart';
 
 class JobSpecificSetupScreen extends StatefulWidget {
   final List<CameraDescription> cameras;
@@ -61,8 +62,10 @@ class _JobSpecificSetupScreenState extends State<JobSpecificSetupScreen>
 
     _starting = true;
     final allowed = await Paywall.ensureAccess(context, PaywallFeature.jobInterview);
+    // No microphone, no interview: explain and offer Settings instead.
+    final micOk = allowed && mounted && await MicPermission.ensure(context);
     _starting = false;
-    if (!allowed || !mounted) return;
+    if (!allowed || !micOk || !mounted) return;
 
     final company  = _companyCtrl.text.trim();
     final jobTitle = _jobTitleCtrl.text.trim();
