@@ -79,7 +79,7 @@ class PrivacyPolicyDetailScreen extends StatelessWidget {
                 _point(Icons.gpp_good_rounded, AppColors.ink,
                   'Your POPIA rights',
                   'Access, correct or delete your data anytime from '
-                  'Settings (Manage my data), or email support@itsago.app - '
+                  'the menu (My Data & Privacy), or email support@itsago.app - '
                   'we reply within 72 hours.'),
                 _point(Icons.badge_rounded, AppColors.red,
                   'Your profile',
