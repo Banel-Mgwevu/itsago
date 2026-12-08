@@ -1,9 +1,16 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import 'app_theme.dart';
 import 'avatar_interviewer.dart';
 import 'completion_screen.dart';
+import 'interview_call_widgets.dart';
 import 'interview_manager.dart';
+import 'interviewer/animated_interviewer_view.dart';
+import 'interviewer/interviewer_controller.dart';
+import 'interviewer/interviewer_factory.dart';
+import 'interviewer/interviewer_flags.dart';
+import 'interviewer/interviewer_monitor.dart';
 
 class InterviewScreen extends StatefulWidget {
   final List<CameraDescription> cameras;
@@ -53,12 +60,28 @@ class _InterviewScreenState extends State<InterviewScreen> {
   bool _captions    = true;
   double _wrapUp    = 0; // 0..1 "moving on" after they go quiet
 
+  // On-device animated interviewer (default). Falls back to voice-only.
+  InterviewerController? _interviewer;
+  bool _animatedMode = false; // she's on screen
+
+  /// Live avatar (Anam) or animated interviewer on the call screen.
+  bool get _faceToFace => _avatarMode || _animatedMode;
+
   @override
   void initState() {
     super.initState();
-    if (AvatarInterviewer.enabled) {
-      _avatar = AvatarInterviewer(questionCount: widget.questions.length);
-      _avatar!.state.addListener(_onAvatarState);
+    final flags = InterviewerFlags();
+    switch (flags.mode) {
+      case InterviewerMode.animated:
+        _interviewer = InterviewerFactory.create(
+            flags: flags, interviewStyle: widget.interviewStyle,
+            monitor: const FirebaseInterviewerMonitor());
+        _interviewer!.failure.addListener(_onInterviewerFailure);
+      case InterviewerMode.anam:
+        _avatar = AvatarInterviewer(questionCount: widget.questions.length);
+        _avatar!.state.addListener(_onAvatarState);
+      case InterviewerMode.voice:
+        break;
     }
     _mgr = InterviewManager(
       avatar: _avatar,
@@ -73,12 +96,33 @@ class _InterviewScreenState extends State<InterviewScreen> {
           SnackBar(
             content: Text(msg, style: const TextStyle(
               fontWeight: FontWeight.w700, color: Colors.white)),
-            backgroundColor: const Color(0xFF1A1C2A),
+            backgroundColor: AppColors.ink,
             behavior: SnackBarBehavior.floating,
             shape: const RoundedRectangleBorder(),
             duration: const Duration(seconds: 2)));
         }
       });
+
+    final interviewer = _interviewer;
+    if (interviewer != null) {
+      interviewer.attachSpeech(_mgr.speechEvents);
+      // Waiting room: camera/mic warm up while she loads (on-device, fast).
+      _connecting = true;
+      final started = DateTime.now();
+      Future.wait<Object?>([_mgr.warmUp(), interviewer.initialize()]).then((r) async {
+        final ok = r[1] == true;
+        // A short "joining" beat so the room doesn't just flash.
+        final wait = const Duration(milliseconds: 1200) - DateTime.now().difference(started);
+        if (wait > Duration.zero) await Future.delayed(wait);
+        if (!mounted || !_connecting) return; // skipped already
+        setState(() { _connecting = false; _animatedMode = ok; });
+        _mgr.animatedInterviewer = ok;
+        if (ok) _mgr.interviewerName = interviewer.name; // the loaded character's name
+        if (!ok) _disposeInterviewer();
+        _mgr.startQuestionFlow();
+      });
+      return;
+    }
 
     if (_avatar == null) {
       _mgr.startQuestionFlow();
@@ -113,7 +157,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(msg, style: const TextStyle(
         fontWeight: FontWeight.w700, color: Colors.white)),
-      backgroundColor: const Color(0xFF1A1C2A),
+      backgroundColor: AppColors.ink,
       behavior: SnackBarBehavior.floating,
       duration: const Duration(seconds: 4)));
   }
@@ -122,8 +166,35 @@ class _InterviewScreenState extends State<InterviewScreen> {
   void _skipAvatar() {
     if (!_connecting) return;
     _avatar?.end();
-    setState(() { _connecting = false; _avatarMode = false; });
+    _disposeInterviewer();
+    setState(() { _connecting = false; _avatarMode = false; _animatedMode = false; });
+    _mgr.animatedInterviewer = false;
     _mgr.startQuestionFlow();
+  }
+
+  /// The animated interviewer failed (renderer, assets): keep going with
+  /// the voice-only interviewer, without losing any progress.
+  void _onInterviewerFailure() {
+    if (_interviewer?.failure.value == null || !mounted) return;
+    _mgr.animatedInterviewer = false;
+    if (!_animatedMode) return; // still connecting: the init path handles it
+    setState(() => _animatedMode = false);
+    _disposeInterviewer();
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Video interviewer unavailable - continuing with voice.',
+        style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white)),
+      backgroundColor: AppColors.ink,
+      behavior: SnackBarBehavior.floating,
+      duration: Duration(seconds: 3)));
+  }
+
+  void _disposeInterviewer() {
+    final c = _interviewer;
+    if (c == null) return;
+    _interviewer = null;
+    c.failure.removeListener(_onInterviewerFailure);
+    // After this frame, so nothing still painting holds a disposed renderer.
+    WidgetsBinding.instance.addPostFrameCallback((_) => c.dispose());
   }
 
   void _onAvatarState() {
@@ -135,7 +206,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Video interviewer disconnected - continuing with voice.',
           style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white)),
-        backgroundColor: Color(0xFF1A1C2A),
+        backgroundColor: AppColors.ink,
         behavior: SnackBarBehavior.floating,
         duration: Duration(seconds: 3)));
     }
@@ -146,6 +217,9 @@ class _InterviewScreenState extends State<InterviewScreen> {
     _avatar?.state.removeListener(_onAvatarState);
     _mgr.dispose();
     _avatar?.dispose();
+    _interviewer?.failure.removeListener(_onInterviewerFailure);
+    _interviewer?.dispose();
+    _interviewer = null;
     super.dispose();
   }
 
@@ -185,6 +259,11 @@ class _InterviewScreenState extends State<InterviewScreen> {
       _currentAdaptedQ = s['currentAdaptedQuestion'] as String? ?? _currentAdaptedQ;
 
     });
+    final c = _interviewer;
+    if (c != null && !c.isDisposed) {
+      c.setCandidateTurn(_isRecording);
+      if (s['interviewerSigningOff'] == true) c.beginGoodbye();
+    }
   }
 
   void _onComplete(List<Map<String, dynamic>> results) {
@@ -237,7 +316,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
     child: _isExiting
          ? _loadingScreen(label: 'FINISHING UP YOUR\nLAST ANSWER...')
          : _connecting  ? _waitingRoom()
-         : _avatarMode && _showCamera ? _callScreen()
+         : _faceToFace && _showCamera ? _callScreen()
          : _showQuestion ? _questionScreen()
          : _showCamera  ? _cameraScreen()
          : _loadingScreen());
@@ -247,9 +326,28 @@ class _InterviewScreenState extends State<InterviewScreen> {
   // Keeps the same avatar video alive from the waiting room into the call.
   final GlobalKey _avatarKey = GlobalKey();
 
-  Widget _avatarVideo() => AvatarView(key: _avatarKey, avatar: _avatar!);
+  final GlobalKey _animatedKey = GlobalKey();
 
-  String get _interviewerName => _avatar?.name ?? 'Lizzy';
+  Widget _avatarVideo() {
+    final c = _interviewer;
+    if (_animatedMode && c != null) {
+      return ClipRRect(
+        key: _animatedKey,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        child: AnimatedInterviewerView(controller: c));
+    }
+    if (_avatar == null) return const ColoredBox(color: _callBg);
+    return AvatarView(key: _avatarKey, avatar: _avatar!);
+  }
+
+  String get _interviewerName =>
+      _animatedMode && _interviewer != null ? _interviewer!.name : _avatar?.name ?? 'Lizzy';
+
+  static final ValueNotifier<bool> _silent = ValueNotifier(false);
+
+  /// True while the interviewer is talking (either kind).
+  ValueListenable<bool> get _herTurn =>
+      _animatedMode && _interviewer != null ? _interviewer!.speaking : _avatar?.speaking ?? _silent;
 
   String get _questionText => _currentAdaptedQ.isNotEmpty
       ? _currentAdaptedQ : widget.questions[_qIdx];
@@ -267,7 +365,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
       duration: const Duration(milliseconds: 200),
       width: width, height: height,
       decoration: BoxDecoration(
-        color: const Color(0xFF1A1C2A),
+        color: AppColors.ink,
         borderRadius: radius,
         border: Border.all(color: ring, width: talking || warn ? 3 : 2),
         boxShadow: const [AppShadows.hard3]),
@@ -293,12 +391,12 @@ class _InterviewScreenState extends State<InterviewScreen> {
 
   /// Waiting room - shown while the interviewer joins the call.
   Widget _waitingRoom() => Scaffold(
-    backgroundColor: const Color(0xFF0E0F16),
+    backgroundColor: AppColors.callBackground,
     body: Stack(children: [
       // Mounted (and painted) now so the video can start, but covered
       // until she's live.
-      Positioned.fill(child: _avatarVideo()),
-      const Positioned.fill(child: ColoredBox(color: Color(0xFF0E0F16))),
+      if (_avatar != null) Positioned.fill(child: _avatarVideo()),
+      const Positioned.fill(child: ColoredBox(color: AppColors.callBackground)),
       SafeArea(child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(children: [
@@ -358,8 +456,8 @@ class _InterviewScreenState extends State<InterviewScreen> {
   // Call look: a video-call layout in ITSAGO's style - rounded tiles and
   // round controls like a meeting app, with the app's bold borders, hard
   // shadows and amber/blue/red accents.
-  static const Color _callBg   = Color(0xFF0E0F16);
-  static const Color _callTile = Color(0xFF1A1C2A);
+  static const Color _callBg   = AppColors.callBackground;
+  static const Color _callTile = AppColors.ink;
 
   DateTime? _callStartedAt;
 
@@ -419,7 +517,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
     ]));
 
   Widget _interviewerTile() => ValueListenableBuilder<bool>(
-    valueListenable: _avatar!.speaking,
+    valueListenable: _herTurn,
     builder: (_, herTurn, __) {
       return Stack(children: [
         // Her video. Rounded corners come from the page itself.
@@ -429,7 +527,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
         Positioned.fill(child: IgnorePointer(child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(AppRadius.lg),
             border: Border.all(
               color: herTurn ? AppColors.amber : Colors.white.withValues(alpha: 0.12),
               width: herTurn ? 3 : 1.5))))),
@@ -444,7 +542,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
               color: Colors.black.withValues(alpha: 0.55),
-              borderRadius: BorderRadius.circular(8)),
+              borderRadius: BorderRadius.circular(AppRadius.sm)),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               Text(_interviewerName,
                 style: AppText.label.copyWith(color: Colors.white, fontSize: 11)),
@@ -467,7 +565,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: AppColors.ink.withValues(alpha: 0.92),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(AppRadius.md),
                 border: Border.all(color: AppColors.amber, width: 2)),
               child: Row(children: [
                 const Icon(Icons.tips_and_updates_rounded,
@@ -496,24 +594,11 @@ class _InterviewScreenState extends State<InterviewScreen> {
     final yourTurn = _isRecording;
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 200),
-      child: Container(
+      child: InterviewCaptionBox(
         key: ValueKey('cap$_qIdx$yourTurn'),
-        padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.62),
-          borderRadius: BorderRadius.circular(12)),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min, children: [
-          Text(yourTurn ? 'QUESTION' : _interviewerName.toUpperCase(),
-            style: AppText.label.copyWith(
-              color: yourTurn ? Colors.white60 : AppColors.amber, fontSize: 9)),
-          const SizedBox(height: 4),
-          Text(_questionText,
-            maxLines: 5, overflow: TextOverflow.ellipsis,
-            style: AppText.body.copyWith(
-              color: Colors.white, fontSize: 14, height: 1.4)),
-        ])));
+        speaker: _interviewerName,
+        text: _questionText,
+        yourTurn: yourTurn));
   }
 
   /// "Wrapping up" - they've gone quiet after answering; the bar fills
@@ -543,7 +628,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
 
   /// Round call controls + whose turn it is.
   Widget _callControls() => ValueListenableBuilder<bool>(
-    valueListenable: _avatar!.speaking,
+    valueListenable: _herTurn,
     builder: (_, herTurn, __) {
       final String status;
       if (_isRecording) {
@@ -560,7 +645,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
         decoration: const BoxDecoration(
           color: _callTile,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl))),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(status,
             style: AppText.label.copyWith(
@@ -573,20 +658,21 @@ class _InterviewScreenState extends State<InterviewScreen> {
                 ? (_isSpeaking ? Icons.graphic_eq_rounded : Icons.mic_rounded)
                 : Icons.mic_none_rounded,
               bg: _isRecording && _isSpeaking ? AppColors.blue
-                : _isRecording ? Colors.white : const Color(0xFF2A2D3E),
+                : _isRecording ? Colors.white : AppColors.callSurface,
               fg: _isRecording && !_isSpeaking ? AppColors.ink : Colors.white,
               label: _isRecording ? 'Mic on' : 'Mic',
               onTap: null),
             _roundButton(
               icon: Icons.closed_caption_rounded,
-              bg: _captions ? AppColors.amber : const Color(0xFF2A2D3E),
+              bg: _captions ? AppColors.amber : AppColors.callSurface,
               fg: _captions ? AppColors.ink : Colors.white,
               label: 'Captions',
+              toggled: _captions,
               onTap: () => setState(() => _captions = !_captions)),
             // Optional: finish now instead of waiting for the pause.
             _roundButton(
               icon: Icons.check_rounded,
-              bg: _isRecording ? Colors.white : const Color(0xFF2A2D3E),
+              bg: _isRecording ? Colors.white : AppColors.callSurface,
               fg: _isRecording ? AppColors.ink : Colors.white38,
               label: 'Done',
               onTap: _isRecording ? () => _mgr.stopRecording() : null),
@@ -609,24 +695,10 @@ class _InterviewScreenState extends State<InterviewScreen> {
     required String label,
     required VoidCallback? onTap,
     bool wide = false,
-  }) => Semantics(
-    button: onTap != null, label: label,
-    child: GestureDetector(
-      onTap: onTap,
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          width: wide ? 72 : 54, height: 54,
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(27),
-            border: AppBorders.ink2,
-            boxShadow: const [AppShadows.hard3]),
-          child: Icon(icon, color: fg, size: 24)),
-        const SizedBox(height: 6),
-        Text(label, style: AppText.caption.copyWith(
-          color: Colors.white70, fontSize: 11)),
-      ])));
+    bool? toggled,
+  }) => CallControlButton(
+    icon: icon, background: bg, foreground: fg,
+    label: label, onTap: onTap, wide: wide, toggled: toggled);
 
   // ── QUESTION SCREEN ────────────────────────────────────
   Widget _questionScreen() => Scaffold(

@@ -18,8 +18,17 @@ class AppColors {
   static const Color amber  = Color(0xFFE8A200);  // warm gold — accent, badges
   static const Color blue   = Color(0xFF1F66B0);  // royal blue — info, primary action
   static const Color mist   = Color(0xFFE6DFD4);  // dividers, subtle borders
-  static const Color dim    = Color(0xFF7A7469);  // muted body text
+  // Muted body text. Was #7A7469 (3.8:1 on cream, under WCAG AA for small
+  // text); same warm grey, slightly deeper: 4.7:1 on cream, 5.8:1 on white.
+  static const Color dim    = Color(0xFF6B655B);
   static const Color light  = Color(0xFFF5F0E8);  // lighter cream for nested surfaces
+
+  // ── Dark call screen (video interview) ────────────────────
+  static const Color callBackground = Color(0xFF0E0F16); // behind the video
+  static const Color callSurface    = Color(0xFF2A2D3E); // inactive call buttons
+
+  // ── Celebration (Premium welcome) ─────────────────────────
+  static const Color navy = Color(0xFF1C1C3A);
 
   // ── Semantic aliases ──────────────────────────────────────
   static const Color background  = cream;
@@ -36,6 +45,43 @@ class AppColors {
   static Color amberAt(double opacity) => amber.withValues(alpha: opacity);
   static Color redAt(double opacity)   => red.withValues(alpha: opacity);
   static Color blueAt(double opacity)  => blue.withValues(alpha: opacity);
+}
+
+// ── Spacing (4-point scale) ───────────────────────────────────
+class AppSpacing {
+  AppSpacing._();
+  static const double xs  = 4;
+  static const double sm  = 8;
+  static const double md  = 12;
+  static const double lg  = 16;
+  static const double xl  = 24;
+  static const double xxl = 32;
+
+  /// Standard horizontal page padding.
+  static const EdgeInsets page = EdgeInsets.symmetric(horizontal: lg);
+}
+
+// ── Corner radius ─────────────────────────────────────────────
+// The brand is square-cornered "poster" style; rounded corners are used
+// only on the dark video-call screen (call tiles, captions, controls).
+class AppRadius {
+  AppRadius._();
+  static const double none = 0;
+  static const double sm   = 8;   // name tags, chips on video
+  static const double md   = 12;  // captions, call cards
+  static const double lg   = 18;  // video tiles
+  static const double xl   = 22;  // call control tray
+}
+
+// ── Sizes ─────────────────────────────────────────────────────
+class AppSizes {
+  AppSizes._();
+
+  /// Minimum tap target (Android and iOS accessibility guidelines).
+  static const double minTap = 48;
+
+  /// Standard primary button height.
+  static const double button = 52;
 }
 
 // ── Shadow constants ──────────────────────────────────────────
@@ -223,17 +269,26 @@ class AppWidgets {
   }
 
   // ── Back button — white box with hard shadow ──────────────
-  static Widget backButton(BuildContext context) {
-    return GestureDetector(
-      onTap: () => Navigator.of(context).pop(),
-      child: Container(
+  static Widget backButton(BuildContext context, {VoidCallback? onTap}) {
+    final tap = onTap ?? () => Navigator.of(context).maybePop();
+    // Looks 38 dp but the tap area is 48 dp (accessibility minimum).
+    return Semantics(
+      button: true,
+      label: MaterialLocalizations.of(context).backButtonTooltip,
+      excludeSemantics: true,
+      onTap: tap,
+      child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: tap,
+      child: SizedBox(width: AppSizes.minTap, height: AppSizes.minTap,
+        child: Center(child: Container(
         width: 38, height: 38,
         decoration: const BoxDecoration(
           color: AppColors.white,
           border: AppBorders.ink2,
           boxShadow: [AppShadows.hard3]),
         child: const Icon(Icons.arrow_back_rounded,
-          color: AppColors.ink, size: 18)));
+          color: AppColors.ink, size: 18))))));
   }
 
   // ── Primary CTA button ────────────────────────────────────
@@ -246,7 +301,7 @@ class AppWidgets {
   }) {
     final bg = color ?? AppColors.ink;
     return GestureDetector(
-      onTap: onTap,
+      onTap: onTap == null ? null : () { HapticFeedback.lightImpact(); onTap(); },
       child: Container(
         width: double.infinity, height: height,
         decoration: BoxDecoration(
@@ -257,7 +312,9 @@ class AppWidgets {
           if (icon != null) ...[
             Icon(icon, color: Colors.white, size: 18),
             const SizedBox(width: 8)],
-          Text(label, style: AppText.button),
+          // Shrinks instead of overflowing at large text sizes.
+          Flexible(child: FittedBox(fit: BoxFit.scaleDown,
+            child: Text(label, style: AppText.button, maxLines: 1))),
         ])));
   }
 
@@ -307,7 +364,7 @@ class AppWidgets {
   static Widget aiDisclaimer() => Semantics(
     container: true,
     child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Padding(
           padding: EdgeInsets.only(top: 1),

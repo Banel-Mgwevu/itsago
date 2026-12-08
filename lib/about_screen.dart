@@ -189,7 +189,7 @@ class _AboutScreenState extends State<AboutScreen>
     },
     {
       'title': 'AI TECHNOLOGY',
-      'body':  'We combine Claude AI and Gemini to analyse your speech patterns, body language, and communication style — delivering coaching that adapts to you.',
+      'body':  "We use Google's Gemini AI to analyse what you say and how you say it — your answers, speaking pace, filler words and tone — and give coaching that adapts to you.",
       'color': AppColors.amber,
       'icon':  Icons.psychology_rounded,
     },

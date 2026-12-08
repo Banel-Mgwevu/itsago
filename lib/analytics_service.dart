@@ -77,8 +77,31 @@ class Analytics {
   static Future<void> interviewStarted(bool withRole) =>
       _log('interview_started', {'with_role': withRole ? 1 : 0});
 
-  static Future<void> interviewCompleted({required int questions, required int scored, required int avgScore}) =>
-      _log('interview_completed', {'questions': questions, 'scored': scored, 'avg_score': avgScore});
+  /// [interviewer]: 'animated', 'anam' or 'voice' (which interviewer the
+  /// candidate saw; added for the animated interviewer rollout).
+  static Future<void> interviewCompleted({
+    required int questions,
+    required int scored,
+    required int avgScore,
+    String interviewer = 'voice',
+  }) =>
+      _log('interview_completed', {
+        'questions': questions,
+        'scored': scored,
+        'avg_score': avgScore,
+        'interviewer': interviewer,
+      });
+
+  // ── Animated interviewer (no personal data: renderer kinds and ids of
+  // bundled characters only) ──
+  static Future<void> interviewerShown({required String renderer, required String character}) =>
+      _log('interviewer_shown', {'renderer': renderer, 'character': character});
+
+  static Future<void> interviewerFallback({required String from, required String to, required String reason}) =>
+      _log('interviewer_fallback', {'from': from, 'to': to, 'reason': reason});
+
+  static Future<void> interviewerCharacterSelected(String character) =>
+      _log('interviewer_character_selected', {'character': character});
 
   // ── AI Coach ──
   static Future<void> coachMessage(bool premium) {

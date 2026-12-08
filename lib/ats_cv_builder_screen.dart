@@ -17,6 +17,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'app_theme.dart';
+import 'network_check.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'cv_glow_up_screen.dart';
 import 'ats_scoring_service.dart';
 import 'cv_storage_service.dart';
@@ -1035,7 +1037,7 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
         'cv_unlock', 'CV Upload Reset',
         channelDescription: 'Notifies when weekly CV uploads reset',
         importance: Importance.high, priority: Priority.high,
-        color: Color(0xFFE8A200));
+        color: AppColors.amber);
       const details = NotificationDetails(android: android);
       // Cancel any existing unlock notification
       await notif.cancel(999);
@@ -1070,7 +1072,7 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
       if (_gaps.isEmpty) _startGenerating();
     } on _NotCVException catch (e) {
       setState(() { _state = _S.upload; _docErrorType = e.docType; _docErrorMsg = e.message; _file = null; _fileName = ''; _fileExt = ''; });
-    } catch (e) { _err('Failed to process CV: $e'); }
+    } catch (e) { _err('Could not read your CV: $e', network: true); }
   }
 
   String _extractDocxText(Uint8List bytes) {
@@ -1175,58 +1177,12 @@ Max 5 gaps. Return ONLY the JSON.''';
     _startGenerating();
   }
 
-  void _showContactDialog(String message, bool isEmail) {
-    final ctrl = TextEditingController();
-    showDialog(context: context, barrierDismissible: false,
-      builder: (dlg) => Dialog(backgroundColor: Colors.transparent,
-        child: Container(
-          decoration: BoxDecoration(color: Colors.white, border: Border.all(color: AppColors.ink, width: 2), boxShadow: const [AppShadows.hard4]),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(width: double.infinity, padding: const EdgeInsets.all(14), color: AppColors.red,
-              child: Row(children: [
-                const Icon(Icons.warning_rounded, color: Colors.white, size: 20),
-                const SizedBox(width: 10),
-                Text(isEmail ? 'EMAIL REQUIRED' : 'PHONE REQUIRED',
-                  style: AppText.title.copyWith(color: Colors.white)),
-              ])),
-            Padding(padding: const EdgeInsets.all(20),
-              child: Column(children: [
-                Text(message, style: AppText.body.copyWith(height: 1.5)),
-                const SizedBox(height: 16),
-                Container(
-                  decoration: BoxDecoration(border: Border.all(color: AppColors.ink, width: 2)),
-                  child: TextField(
-                    controller: ctrl,
-                    keyboardType: isEmail ? TextInputType.emailAddress : TextInputType.phone,
-                    style: TextStyle(fontSize: 13, color: AppColors.ink),
-                    decoration: InputDecoration(
-                      hintText: isEmail ? 'your@email.com' : '071 234 5678',
-                      hintStyle: TextStyle(color: AppColors.dim),
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.all(14),
-                      filled: true, fillColor: AppColors.white))),
-                const SizedBox(height: 16),
-                Row(children: [
-                  Expanded(child: GestureDetector(
-                    onTap: () => Navigator.pop(dlg),
-                    child: Container(height: 44,
-                      decoration: BoxDecoration(border: Border.all(color: AppColors.mist, width: 1.5)),
-                      child: Center(child: Text('GO BACK', style: AppText.label.copyWith(color: AppColors.dim)))))),
-                  const SizedBox(width: 12),
-                  Expanded(child: GestureDetector(
-                    onTap: () {
-                      final val = ctrl.text.trim();
-                      if (val.isEmpty) return;
-                      _extracted[isEmail ? 'email' : 'phone'] = val;
-                      Navigator.pop(dlg);
-                      _validateAndGenerate();
-                    },
-                    child: Container(height: 44,
-                      decoration: const BoxDecoration(color: AppColors.blue, border: AppBorders.ink2, boxShadow: [AppShadows.hard3]),
-                      child: Center(child: Text('ADD & CONTINUE', style: AppText.button))))),
-                ]),
-              ])),
-          ]))));
+  Future<void> _showContactDialog(String message, bool isEmail) async {
+    final val = await showDialog<String>(context: context, barrierDismissible: false,
+      builder: (_) => ContactDetailDialog(message: message, isEmail: isEmail));
+    if (val == null || !mounted) return;
+    _extracted[isEmail ? 'email' : 'phone'] = val;
+    _validateAndGenerate();
   }
 
   /// PDF/Word generation for the current CV and chosen design.
@@ -1267,7 +1223,7 @@ Max 5 gaps. Return ONLY the JSON.''';
       await _renderDesigns(_freeDesigns);
       if (mounted) setState(() => _state = _S.designPicker);
     } catch (e) {
-      _err('Could not create your CV designs: $e');
+      _err('Could not create your CV designs: $e', network: true);
     }
   }
 
@@ -1306,7 +1262,7 @@ Max 5 gaps. Return ONLY the JSON.''';
             after:  scores.after.score,
             tips:   scores.after.quickWins)));
       }
-    } catch (e) { _err('Failed to generate CVs: $e'); }
+    } catch (e) { _err('Could not create your CVs: $e', network: true); }
   }
 
   /// CV content as text for scoring (without our own score fields).
@@ -1621,11 +1577,19 @@ Max 5 gaps. Return ONLY the JSON.''';
       ]));
   }
 
-  void _err(String msg) {
+  /// Shows a failure without technical detail (that's debug-only). For
+  /// steps that need the internet ([network]), says plainly when the
+  /// phone is offline.
+  Future<void> _err(String msg, {bool network = false}) async {
     if (!mounted) return;
     setState(() => _state = _S.upload);
+    final offline = network && !await NetworkCheck.isOnline(timeout: const Duration(seconds: 2));
+    if (!mounted) return;
+    final text = offline
+        ? 'You\'re offline. Connect to mobile data or Wi-Fi and try again.'
+        : kDebugMode ? msg : '${msg.split(':').first}. Please try again.';
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg, style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+      content: Text(text, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
       backgroundColor: AppColors.red, duration: const Duration(seconds: 4)));
   }
 
@@ -1905,4 +1869,84 @@ class _ATSPreviewPage extends StatelessWidget {
     Container(width: 3, height: 13, color: r), const SizedBox(width: 6),
     Text(t, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: b, letterSpacing: 1.5)),
   ]);
+}
+
+/// Asks for a missing email or phone number before generating a CV.
+/// Owns (and disposes) its text controller and validates inline.
+class ContactDetailDialog extends StatefulWidget {
+  const ContactDetailDialog({super.key, required this.message, required this.isEmail});
+  final String message;
+  final bool isEmail;
+
+  /// Null when valid, otherwise a short message to show under the field.
+  static String? validate(String value, {required bool isEmail}) {
+    final v = value.trim();
+    if (v.isEmpty) return isEmail ? 'Enter your email address' : 'Enter your phone number';
+    if (isEmail) {
+      return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]{2,}$').hasMatch(v)
+          ? null : 'That doesn\'t look like an email address';
+    }
+    final digits = v.replaceAll(RegExp(r'[^0-9]'), '');
+    final ok = RegExp(r'^\+?[0-9 ()\-]+$').hasMatch(v) && digits.length >= 9 && digits.length <= 15;
+    return ok ? null : 'Enter a phone number, e.g. 071 234 5678';
+  }
+
+  @override
+  State<ContactDetailDialog> createState() => _ContactDetailDialogState();
+}
+
+class _ContactDetailDialogState extends State<ContactDetailDialog> {
+  final _ctrl = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() { _ctrl.dispose(); super.dispose(); }
+
+  void _submit() {
+    final err = ContactDetailDialog.validate(_ctrl.text, isEmail: widget.isEmail);
+    if (err != null) { setState(() => _error = err); return; }
+    Navigator.pop(context, _ctrl.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isEmail = widget.isEmail;
+    return Dialog(backgroundColor: Colors.transparent,
+      child: SingleChildScrollView(child: Container(
+        decoration: BoxDecoration(color: Colors.white, border: Border.all(color: AppColors.ink, width: 2), boxShadow: const [AppShadows.hard4]),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: double.infinity, padding: const EdgeInsets.all(14), color: AppColors.red,
+            child: Row(children: [
+              const Icon(Icons.warning_rounded, color: Colors.white, size: 20),
+              const SizedBox(width: 10),
+              Flexible(child: Text(isEmail ? 'EMAIL REQUIRED' : 'PHONE REQUIRED',
+                style: AppText.title.copyWith(color: Colors.white))),
+            ])),
+          Padding(padding: const EdgeInsets.all(20),
+            child: Column(children: [
+              Text(widget.message, style: AppText.body.copyWith(height: 1.5)),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _ctrl,
+                autofocus: true,
+                keyboardType: isEmail ? TextInputType.emailAddress : TextInputType.phone,
+                autofillHints: [isEmail ? AutofillHints.email : AutofillHints.telephoneNumber],
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _submit(),
+                onChanged: (_) { if (_error != null) setState(() => _error = null); },
+                style: const TextStyle(fontSize: 13, color: AppColors.ink),
+                decoration: AppDecorations.inputDecoration(
+                  isEmail ? 'EMAIL' : 'PHONE',
+                  hint: isEmail ? 'your@email.com' : '071 234 5678').copyWith(errorText: _error)),
+              const SizedBox(height: 16),
+              Row(children: [
+                Expanded(child: AppWidgets.secondaryButton(
+                  label: 'GO BACK', height: 48, onTap: () => Navigator.pop(context))),
+                const SizedBox(width: 12),
+                Expanded(child: AppWidgets.primaryButton(
+                  label: 'ADD & CONTINUE', height: 48, color: AppColors.blue, onTap: _submit)),
+              ]),
+            ])),
+        ]))));
+  }
 }

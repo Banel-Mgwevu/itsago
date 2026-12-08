@@ -15,17 +15,20 @@ import 'about_screen.dart';
 import 'privacy_rights_screen.dart';
 import 'cv_builder_choice_screen.dart';
 import 'purchase_service.dart';
+import 'interviewer/character_picker_screen.dart';
+import 'interviewer/interviewer_characters.dart';
 import 'terms_update_sheet.dart';
 import 'notification_service.dart';
 import 'reminder_planner.dart';
 import 'job_specific_setup_screen.dart';
 
-const Color _ink   = Color(0xFF1A1C2A);
-const Color _red   = Color(0xFFCC3B30);
-const Color _amber = Color(0xFFE8A200);
-const Color _blue  = Color(0xFF1F66B0);
-const Color _mist  = Color(0xFFE6DFD4);
-const Color _dim   = Color(0xFF7A7469);
+// Short aliases for the design-system colours used throughout this screen.
+const Color _ink   = AppColors.ink;
+const Color _red   = AppColors.red;
+const Color _amber = AppColors.amber;
+const Color _blue  = AppColors.blue;
+const Color _mist  = AppColors.mist;
+const Color _dim   = AppColors.dim;
 
 class MainMenuScreen extends StatefulWidget {
   final List<CameraDescription> cameras;
@@ -107,10 +110,16 @@ class _MainMenuScreenState extends State<MainMenuScreen>
       Tween<Offset>(begin: const Offset(0, 0.04), end: Offset.zero)
           .animate(CurvedAnimation(parent: _ac, curve: Interval(a, b, curve: Curves.easeOut)));
 
+  /// More than one interviewer installed: offer the picker.
+  bool _interviewerChoice = false;
+
   @override
   void initState() {
     super.initState();
     NotificationService().tappedRoute.addListener(_openTappedRoute);
+    InterviewerCharacters().hasChoice().then((v) {
+      if (mounted && v != _interviewerChoice) setState(() => _interviewerChoice = v);
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _openTappedRoute();
       _showWelcomeIfFirst();
@@ -201,7 +210,7 @@ class _MainMenuScreenState extends State<MainMenuScreen>
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Container(
               width: double.infinity,
-              color: const Color(0xFF1C1C3A),
+              color: AppColors.navy,
               padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 20),
               child: Row(children: [
                 const Icon(Icons.celebration_rounded, color: Color(0xFFFFD700), size: 28),
@@ -226,7 +235,7 @@ class _MainMenuScreenState extends State<MainMenuScreen>
                   child: Container(
                     width: double.infinity, height: 46,
                     decoration: const BoxDecoration(
-                      color: Color(0xFF1C1C3A),
+                      color: AppColors.navy,
                       border: AppBorders.ink2,
                       boxShadow: [AppShadows.hard3]),
                     child: Center(child: Text('THANK YOU',
@@ -622,7 +631,10 @@ class _MainMenuScreenState extends State<MainMenuScreen>
     backgroundColor: Colors.white,
     child: Column(children: [
       _drawerHeader(),
-      Expanded(child: CustomScrollView(slivers: [SliverFillRemaining(hasScrollBody: false, child: Column(children: [
+      // Scrolls on short phones and at large text; the footer still sits at
+      // the bottom when there is room.
+      Expanded(child: CustomScrollView(slivers: [SliverFillRemaining(hasScrollBody: false,
+        child: Column(children: [
         const SizedBox(height: 16),
         _dItem(icon: Icons.video_camera_front_rounded, title: 'PRACTICE INTERVIEW',
           sub: 'Practice video interview', accent: _red,
@@ -645,6 +657,12 @@ class _MainMenuScreenState extends State<MainMenuScreen>
             if (mounted) _push(AiCoachScreen(cameras: widget.cameras));
           }),
         const SizedBox(height: 10),
+        if (_interviewerChoice) ...[
+          _dItem(icon: Icons.face_retouching_natural_rounded, title: 'INTERVIEWER',
+            sub: 'Choose who interviews you', accent: _amber,
+            onTap: () { Navigator.pop(context); _push(const CharacterPickerScreen()); }),
+          const SizedBox(height: 10),
+        ],
         _dItem(icon: Icons.workspace_premium_rounded, title: 'MANAGE SUBSCRIPTION',
           sub: 'View, change or cancel your plan', accent: _red,
           onTap: () { Navigator.pop(context); _openManageSubscription(); }),
@@ -707,8 +725,14 @@ class _MainMenuScreenState extends State<MainMenuScreen>
     final isAmb = accent == _amber;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: GestureDetector(
+      child: Semantics(
+        button: true,
+        label: '$title. $sub',
+        excludeSemantics: true,
         onTap: onTap,
+        child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () { HapticFeedback.selectionClick(); onTap(); },
         child: Container(
           decoration: BoxDecoration(
             color: Colors.white,
@@ -739,7 +763,7 @@ class _MainMenuScreenState extends State<MainMenuScreen>
               ]))),
             Container(width: 24, height: 58, color: _ink,
               child: Center(child: Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 16))),
-          ]))));
+          ])))));
   }
 
   Widget _drawerFooter() => Container(
@@ -753,7 +777,7 @@ class _MainMenuScreenState extends State<MainMenuScreen>
         const SizedBox(width: 3),
         Container(width: 11, height: 11, color: _amber),
       ]),
-      Text('v1.0.1 - ITSAGO AI - ZA', style: TextStyle(
+      Text('ITSAGO AI - ZA', style: TextStyle(
         fontSize: 8.5, fontWeight: FontWeight.w700,
         color: _dim, letterSpacing: 1)),
     ]));

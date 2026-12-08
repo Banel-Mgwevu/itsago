@@ -1,5 +1,7 @@
 import 'package:firebase_remote_config/firebase_remote_config.dart';
 
+import 'interviewer/interviewer_flags.dart';
+
 class RemoteConfigService {
   static final _rc = FirebaseRemoteConfig.instance;
 
@@ -14,9 +16,10 @@ class RemoteConfigService {
       'cv_builder_enabled': true,
       'ai_coach_enabled': true,
       'maintenance_mode': false,
-      // Live talking-avatar interviewer (Anam). Turn off here to fall
-      // back to the voice-only interviewer without an app update.
-      'avatar_interviewer_enabled': true,
+      // Interviewer flags: animated (on-device, default), its renderer,
+      // and the paid live avatar (Anam, dormant - default off). See
+      // InterviewerFlags for precedence and safe parsing.
+      ...InterviewerFlags.defaults,
       'maintenance_message': 'App is under maintenance. Back soon!',
     });
     try {

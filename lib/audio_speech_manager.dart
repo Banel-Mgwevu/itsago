@@ -9,6 +9,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:io';
 
+import 'interviewer/speech_events.dart';
+
 class AudioSpeechManager {
   // Callback functions
   final Function() onTTSComplete;
@@ -41,6 +43,54 @@ class AudioSpeechManager {
   Timer? _audioTimeoutTimer;
   bool _disposed = false;
 
+  // Interviewer speech timing for the animated interviewer. Additive only:
+  // nothing here changes how speech is synthesised or played.
+  final StreamController<InterviewerSpeechEvent> _speechEvents =
+      StreamController<InterviewerSpeechEvent>.broadcast();
+  int _utteranceSeq = 0;
+  int _utteranceId = 0;          // current utterance (0 = none yet)
+  String _utteranceText = '';
+  bool _utteranceStarted = false;
+  bool _utteranceEnded = true;
+  Duration? _utteranceDuration;
+  StreamSubscription<Duration>? _positionSub;
+  StreamSubscription<Duration>? _durationSub;
+
+  /// Start, progress, word-boundary and end events for everything the
+  /// interviewer says, tagged with an utterance id.
+  Stream<InterviewerSpeechEvent> get speechEvents => _speechEvents.stream;
+
+  void _emit(InterviewerSpeechEvent e) {
+    if (!_speechEvents.isClosed) _speechEvents.add(e);
+  }
+
+  int _beginUtterance(String text) {
+    _endUtterance(interrupted: true); // a new line replaces any old one
+    _utteranceId = ++_utteranceSeq;
+    _utteranceText = text;
+    _utteranceStarted = false;
+    _utteranceEnded = false;
+    _utteranceDuration = null;
+    _emit(SpeechRequested(_utteranceId, text));
+    return _utteranceId;
+  }
+
+  void _startUtterance(int id, SpeechSource source) {
+    if (id != _utteranceId || _utteranceStarted || _utteranceEnded) return;
+    _utteranceStarted = true;
+    _emit(SpeechStarted(id, _utteranceText, source, duration: _utteranceDuration));
+  }
+
+  void _endUtterance({bool interrupted = false, bool failed = false}) {
+    _positionSub?.cancel();
+    _positionSub = null;
+    _durationSub?.cancel();
+    _durationSub = null;
+    if (_utteranceEnded || _utteranceId == 0) return;
+    _utteranceEnded = true;
+    _emit(SpeechEnded(_utteranceId, interrupted: interrupted, failed: failed));
+  }
+
   AudioSpeechManager({
     required this.onTTSComplete,
     required this.onSpeechResult,
@@ -60,6 +110,7 @@ class AudioSpeechManager {
   Future<void> speakQuestion(String question) async {
     stopListening();
     _ttsPlaying = true;
+    _beginUtterance(question);
     appLog('Speaking question: ${question.substring(0, question.length > 50 ? 50 : question.length)}...');
 
     bool ttsSuccessful = false;
@@ -92,6 +143,7 @@ class AudioSpeechManager {
     // If both TTS methods fail, still continue the interview
     if (!ttsSuccessful) {
       appLog('All TTS methods failed - continuing without audio');
+      _endUtterance(failed: true);
       onTTSComplete();
     }
   }
@@ -102,6 +154,7 @@ class AudioSpeechManager {
       appLog('Playing face warning TTS: $message');
 
       _faceWarningTtsPlaying = true;
+      _beginUtterance(message);
       bool ttsSuccessful = false;
 
       if (_useGoogleTTS && _googleTTSAvailable) {
@@ -127,6 +180,7 @@ class AudioSpeechManager {
     } catch (e) {
       appLog('Face warning TTS error: $e');
       _faceWarningTtsPlaying = false;
+      _endUtterance(failed: true);
     }
   }
 
@@ -256,6 +310,7 @@ class AudioSpeechManager {
 
   
   Future<void> _playAudioFromBytes(Uint8List audioBytes) async {
+    final id = _utteranceId;
     try {
       // Save audio to temporary file
       final tempDir = await getTemporaryDirectory();
@@ -277,6 +332,7 @@ class AudioSpeechManager {
         playbackCompleted = true;
         appLog('TTS playback completed');
         _audioTimeoutTimer?.cancel(); // Real completion - kill the safety timeout
+        if (id == _utteranceId) _endUtterance();
         _onTTSCompleteInternal();
         
         // Clean up subscriptions
@@ -293,9 +349,20 @@ class AudioSpeechManager {
       // Set up state change callback for error handling
       stateSubscription = _audioPlayer.onPlayerStateChanged.listen((state) {
         appLog('ðŸ”Š Audio player state: $state');
+        if (state == PlayerState.playing) _startUtterance(id, SpeechSource.cloudAudio);
         if (state == PlayerState.stopped && completionSubscription != null) {
           appLog('ðŸ”Š Audio player stopped unexpectedly');
         }
+      });
+
+      // Real playback position and length drive the interviewer's mouth.
+      _durationSub = _audioPlayer.onDurationChanged.listen((d) {
+        if (id == _utteranceId) _utteranceDuration = d;
+      });
+      _positionSub = _audioPlayer.onPositionChanged.listen((pos) {
+        if (id != _utteranceId || _utteranceEnded) return;
+        if (!_utteranceStarted && pos > Duration.zero) _startUtterance(id, SpeechSource.cloudAudio);
+        if (_utteranceStarted) _emit(SpeechProgress(id, pos, duration: _utteranceDuration));
       });
 
       // Play the audio
@@ -309,6 +376,7 @@ class AudioSpeechManager {
         if (!playbackCompleted) {
           playbackCompleted = true;
           appLog('ðŸ”Š âš ï¸ Audio playback timeout - forcing completion');
+          if (id == _utteranceId) _endUtterance(interrupted: true);
           completionSubscription?.cancel();
           stateSubscription?.cancel();
           _onTTSCompleteInternal();
@@ -321,6 +389,8 @@ class AudioSpeechManager {
       
     } catch (e) {
       appLog('ðŸ”Š âŒ Error playing audio: $e');
+      // If it never started, the fallback voice may still say it.
+      if (id == _utteranceId && _utteranceStarted) _endUtterance(failed: true);
       // Still call completion to continue the flow
       _onTTSCompleteInternal();
       rethrow;
@@ -346,7 +416,18 @@ class AudioSpeechManager {
     await _flutterTts.setVolume(0.8);
     await _flutterTts.awaitSpeakCompletion(true);
     
+    // Timing for the animated interviewer (word boundaries: Android API 26+,
+    // iOS AVSpeechSynthesizer).
+    _flutterTts.setStartHandler(() => _startUtterance(_utteranceId, SpeechSource.deviceTts));
+    _flutterTts.setProgressHandler((text, start, end, word) {
+      if (_utteranceStarted && !_utteranceEnded) {
+        _emit(SpeechWordBoundary(_utteranceId, start, end));
+      }
+    });
+    _flutterTts.setCancelHandler(() => _endUtterance(interrupted: true));
+
     _flutterTts.setCompletionHandler(() {
+      _endUtterance();
       if (!_faceWarningTtsPlaying) { // Only trigger countdown if not a face warning
         appLog('ðŸ”Š FALLBACK TTS COMPLETION HANDLER CALLED');
         onTTSComplete();
@@ -354,6 +435,7 @@ class AudioSpeechManager {
     });
     
     _flutterTts.setErrorHandler((msg) {
+      _endUtterance(failed: true);
       if (!_faceWarningTtsPlaying) { // Only trigger countdown if not a face warning
         appLog('ðŸ”Š FALLBACK TTS ERROR: $msg - STARTING COUNTDOWN ANYWAY');
         onTTSComplete();
@@ -459,6 +541,7 @@ class AudioSpeechManager {
 
 
   void stopAll() {
+    _endUtterance(interrupted: true);
     _speechMonitorTimer?.cancel();
     _speechMonitorTimer = null;
     _audioTimeoutTimer?.cancel();
@@ -473,6 +556,7 @@ class AudioSpeechManager {
     _disposed = true;
     stopAll();
     try { _audioPlayer.dispose(); } catch (_) {}
+    _speechEvents.close();
   }
 }
 

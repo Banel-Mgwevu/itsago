@@ -9,6 +9,7 @@ import 'dart:math';
 import 'app_theme.dart';
 import 'cloud_function_service.dart';
 import 'interview_screen.dart';
+import 'network_check.dart';
 
 class LoadingScreen extends StatefulWidget {
   final List<CameraDescription> cameras;
@@ -60,6 +61,12 @@ class _LoadingScreenState extends State<LoadingScreen>
   Future<void> _run() async {
     final isGeneric = widget.jobDescription.trim().isEmpty;
     await _set('GETTING READY...', 0, 800);
+    // Interviews need data (questions, transcription, scoring): say so
+    // plainly instead of failing slowly later.
+    if (!await NetworkCheck.isOnline()) {
+      if (mounted) _offlineDialog();
+      return;
+    }
     await _set(isGeneric
       ? 'PREPARING QUESTIONS...' : 'ANALYSING JOB DESCRIPTION...', 1, 600);
 
@@ -231,6 +238,41 @@ class _LoadingScreenState extends State<LoadingScreen>
     'Where do you see yourself in the next two to three years?',
   ];
 
+  /// No data connection: explain, and let them retry once connected.
+  void _offlineDialog() {
+    showDialog(context: context, barrierDismissible: false,
+      builder: (dlg) => Dialog(backgroundColor: Colors.transparent,
+        child: Container(
+          decoration: AppDecorations.dialog,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              color: AppColors.amber,
+              child: Row(children: [
+                const Icon(Icons.wifi_off_rounded, color: AppColors.ink, size: 20),
+                const SizedBox(width: 10),
+                Flexible(child: Text('YOU\'RE OFFLINE', style: AppText.title.copyWith(
+                  color: AppColors.ink, letterSpacing: 2))),
+              ])),
+            Padding(padding: const EdgeInsets.all(20),
+              child: Column(children: [
+                Text('Interviews need mobile data or Wi-Fi to prepare questions and '
+                    'score your answers. Connect, then try again.',
+                  style: AppText.body, textAlign: TextAlign.center),
+                const SizedBox(height: 20),
+                Row(children: [
+                  Expanded(child: AppWidgets.secondaryButton(
+                    label: 'GO BACK',
+                    onTap: () { Navigator.pop(dlg); Navigator.pop(context); })),
+                  const SizedBox(width: 12),
+                  Expanded(child: AppWidgets.primaryButton(
+                    label: 'TRY AGAIN', color: AppColors.blue,
+                    onTap: () { Navigator.pop(dlg); _run(); })),
+                ]),
+              ])),
+          ]))));
+  }
+
   void _errorDialog(String msg) {
     showDialog(context: context, barrierDismissible: false,
       builder: (dlg) => Dialog(backgroundColor: Colors.transparent,
@@ -243,12 +285,14 @@ class _LoadingScreenState extends State<LoadingScreen>
               child: Row(children: [
                 const Icon(Icons.warning_rounded, color: AppColors.ink, size: 20),
                 const SizedBox(width: 10),
-                Text('API ISSUE', style: AppText.title.copyWith(
-                  color: AppColors.ink, letterSpacing: 2)),
+                Flexible(child: Text('QUESTIONS NOT READY', style: AppText.title.copyWith(
+                  color: AppColors.ink, letterSpacing: 2))),
               ])),
             Padding(padding: const EdgeInsets.all(20),
               child: Column(children: [
-                Text('$msg\n\nContinue with default questions?',
+                Text('We couldn\'t create custom questions for this role right now.'
+                    '${kDebugMode ? '\n\n$msg' : ''}'
+                    '\n\nPractise with our standard interview questions instead?',
                   style: AppText.body, textAlign: TextAlign.center),
                 const SizedBox(height: 20),
                 Row(children: [

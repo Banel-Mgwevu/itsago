@@ -1,9 +1,58 @@
-﻿import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+
+/// Totals for one finished interview, as saved to `users/{uid}/sessions`.
+class SessionSummary {
+  const SessionSummary({
+    required this.avgConfidence,
+    required this.totalFillers,
+    required this.totalWords,
+    required this.avgWordsPerSecond,
+    required this.questions,
+  });
+  final double avgConfidence;
+  final int totalFillers;
+  final int totalWords;
+  final double avgWordsPerSecond;
+  final List<Map<String, dynamic>> questions;
+}
 
 class ProgressService {
   static FirebaseFirestore get _db  => FirebaseFirestore.instance;
   static String?           get _uid => FirebaseAuth.instance.currentUser?.uid;
+
+  static double _num(Object? v) => v is num && v.isFinite ? v.toDouble() : 0.0;
+  static int _fillers(Object? v) => v is List ? v.length : 0;
+
+  /// Session totals from per-answer results. Pure and null-safe: a missing
+  /// or malformed field counts as zero instead of throwing (which used to
+  /// lose the whole session), and an empty interview gives zeros, not NaN.
+  static SessionSummary summarise(List<Map<String, dynamic>> results) {
+    // Answers that couldn't be scored are left out of the average.
+    final confs = results
+      .where((r) => r['scored'] != false)
+      .map((r) => _num(r['confidence'])).toList();
+    final avgConf = confs.isEmpty ? 0.0
+      : confs.reduce((a, b) => a + b) / confs.length;
+    final fillers = results.fold<int>(0, (s, r) => s + _fillers(r['fillerWords']));
+    final words = results.fold<int>(0, (s, r) => s + _num(r['wordCount']).round());
+    final wps = results.isEmpty ? 0.0
+      : results.fold<double>(0.0, (s, r) => s + _num(r['wordsPerSecond'])) / results.length;
+    return SessionSummary(
+      avgConfidence: avgConf,
+      totalFillers: fillers,
+      totalWords: words,
+      avgWordsPerSecond: wps,
+      questions: results.map((r) => <String, dynamic>{
+        'q':           r['question'],
+        'confidence':  r['scored'] == false ? null : r['confidence'],
+        'scored':      r['scored'] != false,
+        'fillers':     _fillers(r['fillerWords']),
+        'words':       r['wordCount'],
+        'sentiment':   r['sentiment'],
+      }).toList(),
+    );
+  }
 
   static Future<void> saveSession({
     required String company,
@@ -13,40 +62,21 @@ class ProgressService {
   }) async {
     final uid = _uid;
     if (uid == null) return;
-
-    // Answers that couldn't be scored are left out of the average.
-    final confs    = results
-      .where((r) => r['scored'] != false)
-      .map((r) => (r['confidence'] as num).toDouble()).toList();
-    final avgConf  = confs.isEmpty ? 0.0
-      : confs.reduce((a, b) => a + b) / confs.length;
-    final fillers  = results.fold<int>(0,
-      (s, r) => s + (r['fillerWords'] as List).length);
-    final words    = results.fold<int>(0,
-      (s, r) => s + (r['wordCount'] as int));
-    final wps      = results.fold<double>(0.0,
-      (s, r) => s + (r['wordsPerSecond'] as num).toDouble()) / results.length;
+    final s = summarise(results);
 
     await _db.collection('users').doc(uid)
       .collection('sessions').add({
         'timestamp':         FieldValue.serverTimestamp(),
         'company':           company,
         'jobTitle':          jobTitle,
-        'overallConfidence': avgConf,
-        'totalFillers':      fillers,
-        'totalWords':        words,
-        'avgWordsPerSecond': wps,
+        'overallConfidence': s.avgConfidence,
+        'totalFillers':      s.totalFillers,
+        'totalWords':        s.totalWords,
+        'avgWordsPerSecond': s.avgWordsPerSecond,
         'questionCount':     results.length,
         'topStrength':       aiFeedback?['topStrength']    ?? '',
         'topImprovement':    aiFeedback?['topImprovement'] ?? '',
-        'questions': results.map((r) => {
-          'q':           r['question'],
-          'confidence':  r['scored'] == false ? null : r['confidence'],
-          'scored':      r['scored'] != false,
-          'fillers':     (r['fillerWords'] as List).length,
-          'words':       r['wordCount'],
-          'sentiment':   r['sentiment'],
-        }).toList(),
+        'questions':         s.questions,
       });
   }
 
@@ -88,22 +118,24 @@ class ProgressService {
     }
   }
 
-  static Future<Map<String, dynamic>> getStats() async {
-    final sessions = await getSessions(limit: 30);
+  static Future<Map<String, dynamic>> getStats() async =>
+      statsFrom(await getSessions(limit: 30));
+
+  /// Progress stats from sessions ordered newest first (as [getSessions]
+  /// returns them). Pure and null-safe.
+  static Map<String, dynamic> statsFrom(List<Map<String, dynamic>> sessions) {
     if (sessions.isEmpty) {
       return {'total': 0, 'avgConf': 0.0, 'best': 0.0, 'trend': <double>[]};
     }
-    final confs  = sessions
-      .map((s) => (s['overallConfidence'] as num).toDouble())
-      .toList();
+    final confs  = sessions.map((s) => _num(s['overallConfidence'])).toList();
     final avg    = confs.reduce((a, b) => a + b) / confs.length;
     final best   = confs.reduce((a, b) => a > b ? a : b);
-    final trend  = confs.reversed.take(10).toList();
-    final fillers= sessions
-      .map((s) => (s['totalFillers'] as num).toInt())
-      .toList();
-    final avgF   = fillers.isEmpty ? 0.0
-      : fillers.reduce((a, b) => a + b) / fillers.length;
+    // The newest ten, oldest of those first, so the chart ends on the
+    // latest session. (Reversing before taking used to keep the ten
+    // OLDEST sessions once there were more than ten.)
+    final trend  = confs.take(10).toList().reversed.toList();
+    final fillers= sessions.map((s) => _num(s['totalFillers']).round()).toList();
+    final avgF   = fillers.reduce((a, b) => a + b) / fillers.length;
     return {
       'total':   sessions.length,
       'avgConf': avg,

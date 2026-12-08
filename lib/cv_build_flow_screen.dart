@@ -472,9 +472,7 @@ class _CvBuildFlowScreenState extends State<CvBuildFlowScreen> {
           AppWidgets.header(
             title: 'BUILD YOUR CV',
             context: context,
-            leading: GestureDetector(
-              onTap: _back,
-              child: AbsorbPointer(child: AppWidgets.backButton(context))),
+            leading: AppWidgets.backButton(context, onTap: _back),
             accentColor: AppColors.amber),
           _progress(),
           Expanded(

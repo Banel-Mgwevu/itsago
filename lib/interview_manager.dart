@@ -10,6 +10,7 @@ import 'answer_recorder.dart';
 import 'analytics_service.dart';
 import 'answer_scoring.dart';
 import 'avatar_interviewer.dart';
+import 'interviewer/speech_events.dart';
 import 'turn_detector.dart';
 
 class InterviewManager {
@@ -27,6 +28,22 @@ class InterviewManager {
   /// interviewer takes over.
   final AvatarInterviewer?                   avatar;
   bool get _avatarLive => avatar?.isLive ?? false;
+
+  /// The on-device animated interviewer is on screen: same face-to-face
+  /// flow as the live avatar (no question cards, natural spoken lines),
+  /// but her voice is the normal TTS. Set by the screen; cleared if the
+  /// animated interviewer fails, so the voice-only flow takes over.
+  bool animatedInterviewer = false;
+
+  /// Name the animated interviewer introduces herself with.
+  String interviewerName = 'Lizzy';
+
+  bool get _faceToFace => _avatarLive || animatedInterviewer;
+  bool _signingOff = false;
+
+  /// Timing of everything the interviewer says (drives the animated
+  /// interviewer's lip sync). Presentation only.
+  Stream<InterviewerSpeechEvent> get speechEvents => _audio.speechEvents;
 
   bool _disposed = false;
   bool _navigated = false; // results screen already opened
@@ -160,7 +177,7 @@ class InterviewManager {
   void startQuestionFlow() {
     _timerPaused = false;
     _resetCountdowns();
-    if (_avatarLive) {
+    if (_faceToFace) {
       // Face-to-face: no question card or countdown - she just asks.
       _push({
         'showingQuestion':        false,
@@ -333,7 +350,7 @@ class InterviewManager {
     await _warmUp(); // usually already finished during the countdown
     if (_disposed) return;
     _camera.startFaceDetection();
-    if (!_avatarLive) await Future.delayed(const Duration(milliseconds: 300));
+    if (!_faceToFace) await Future.delayed(const Duration(milliseconds: 300));
     if (_disposed) return;
     _startQuestion();
   }
@@ -376,6 +393,10 @@ class InterviewManager {
       appLog('Interview: avatar unavailable - switching to voice interviewer');
       _push({'avatarLive': false});
     }
+    if (animatedInterviewer) {
+      await _audio.speakQuestion(_avatarLine(q));
+      return;
+    }
     await _audio.speakQuestion(text);
   }
 
@@ -383,7 +404,7 @@ class InterviewManager {
   /// then a short, natural hand-off between answers, the way a real
   /// interviewer moves on.
   String _avatarLine(String q) {
-    final name = avatar?.name ?? 'Lizzy';
+    final name = avatar?.name ?? interviewerName;
     final co = company.trim();
     if (_qIdx == 0) {
       switch (interviewStyle) {
@@ -420,18 +441,30 @@ class InterviewManager {
 
   /// The avatar closes the interview before the results open.
   Future<void> _avatarSignOff() async {
-    if (!_avatarLive) return;
+    if (!_faceToFace) return;
+    _push({'interviewerSigningOff': true});
+    _signingOff = true; // her goodbye must not start another answer
     final line = interviewStyle == 'pressure'
         ? 'That\'s the end of the interview. Your results are ready.'
         : 'That\'s all from me. Thank you so much for your time today - '
           'let\'s have a look at how you did.';
-    await avatar!.say(line).timeout(const Duration(seconds: 12),
-        onTimeout: () => true);
+    if (_avatarLive) {
+      await avatar!.say(line).timeout(const Duration(seconds: 12),
+          onTimeout: () => true);
+      return;
+    }
+    // Animated interviewer: normal voice; wait for her to finish (bounded).
+    final done = _audio.speechEvents
+        .firstWhere((e) => e is SpeechEnded)
+        .timeout(const Duration(seconds: 12), onTimeout: () => const SpeechEnded(-1));
+    await _audio.speakQuestion(line);
+    await done.catchError((_) => const SpeechEnded(-1));
   }
 
   // - Pre-recording countdown -
 
   void _onTTSComplete() {
+    if (_signingOff) return;
     if (_camera.faceWarningTtsPlaying) return;
     // If recording is active, do nothing: the WAV recorder keeps
     // running through the TTS, and we must not start the on-device
@@ -880,7 +913,8 @@ class InterviewManager {
     final avg = scored.isEmpty ? 0 : (scored.fold<double>(0,
         (v, r) => v + ((r['confidence'] as num?)?.toDouble() ?? 0)) / scored.length).round();
     Analytics.interviewCompleted(
-        questions: _results.length, scored: scored.length, avgScore: avg);
+        questions: _results.length, scored: scored.length, avgScore: avg,
+        interviewer: animatedInterviewer ? 'animated' : _avatarLive ? 'anam' : 'voice');
   }
 
   /// Waits (bounded) for every answer's background review, then marks any
@@ -1099,7 +1133,7 @@ class InterviewManager {
       _qIdx++;
       _resetForQuestion();
       // On a video call she replies almost straight away, like a person.
-      Timer(Duration(milliseconds: _avatarLive ? 250 : 1000), startQuestionFlow);
+      Timer(Duration(milliseconds: _faceToFace ? 250 : 1000), startQuestionFlow);
     } else {
       _timerPaused = false;
       _audio.stopAll();

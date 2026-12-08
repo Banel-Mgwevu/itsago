@@ -54,7 +54,7 @@ void main() async {
     runApp(const ItagoApp());
   } catch (e) {
     runApp(const ErrorApp(message:
-        "ITSAGO couldn't start. Check your connection, then close and reopen the app."));
+        "ITSAGO couldn't start. Check your connection and try again.", onRetry: main));
   }
 }
 
@@ -150,46 +150,55 @@ class _ItagoAppState extends State<ItagoApp> with WidgetsBindingObserver {
       title: 'ITSAGO - AI Interview Prep',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.theme,
+      // Respect the phone's text size, but cap it at 1.5x: beyond that the
+      // poster-style headings and fixed-height buttons stop fitting on
+      // small phones. (Video-call captions scale further on their own.)
+      builder: (context, child) => MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.5, child: child ?? const SizedBox.shrink()),
       home: const SplashScreen(),
     );
   }
 }
 
 // ── Error Screen ─────────────────────────────────────────
+/// Shown if the app can't start. Users see a plain, friendly message and a
+/// way to try again; the technical [message] is shown only in debug builds
+/// (it goes to Crashlytics instead).
 class ErrorApp extends StatelessWidget {
   final String message;
-  const ErrorApp({super.key, required this.message});
+  final VoidCallback? onRetry;
+  const ErrorApp({super.key, required this.message, this.onRetry});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
+      theme: AppTheme.theme,
       home: Scaffold(
-        backgroundColor: BauhausColors.white,
-        body: Center(
-          child: Container(
-            width: 300, height: 300,
-            decoration: const BoxDecoration(
-              color: BauhausColors.red, shape: BoxShape.circle),
-            child: Center(child: Padding(
-              padding: const EdgeInsets.all(40),
-              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Container(width: 60, height: 60,
-                  color: BauhausColors.white,
-                  child: const Icon(Icons.error_outline,
-                    size: 40, color: BauhausColors.red)),
-                const SizedBox(height: 20),
-                const Text('ERROR', style: TextStyle(
-                  fontSize: 20, fontWeight: FontWeight.w900,
-                  color: BauhausColors.white, letterSpacing: 2)),
-                const SizedBox(height: 10),
-                Text(message, textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 12,
-                    fontWeight: FontWeight.bold, color: BauhausColors.white)),
-              ]))),
-          ),
-        ),
-      ),
+        backgroundColor: AppColors.cream,
+        body: SafeArea(child: Center(child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(width: 64, height: 64,
+              decoration: const BoxDecoration(color: AppColors.red,
+                border: AppBorders.ink2, boxShadow: [AppShadows.hard3]),
+              child: const Icon(Icons.wifi_off_rounded, size: 32, color: Colors.white)),
+            const SizedBox(height: 20),
+            Text('Eish, ITSAGO couldn\'t start', textAlign: TextAlign.center,
+              style: AppText.headline.copyWith(fontSize: 22)),
+            const SizedBox(height: 10),
+            Text('Check your internet connection and try again. '
+                'If it keeps happening, restart your phone.',
+              textAlign: TextAlign.center, style: AppText.body),
+            if (kDebugMode) ...[
+              const SizedBox(height: 12),
+              Text(message, textAlign: TextAlign.center, style: AppText.caption),
+            ],
+            if (onRetry != null) ...[
+              const SizedBox(height: 24),
+              AppWidgets.primaryButton(label: 'TRY AGAIN', onTap: onRetry, icon: Icons.refresh_rounded),
+            ],
+          ]))))),
     );
   }
 }

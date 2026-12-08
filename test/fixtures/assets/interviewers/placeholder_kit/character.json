@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "id": "placeholder_kit",
+  "name": "Placeholder",
+  "version": "0.1.0",
+  "placeholder": true,
+  "canvas": {
+    "width": 270.0,
+    "height": 338.0
+  },
+  "license": {
+    "type": "original",
+    "holder": "ITSAGO",
+    "notes": "Generated test art. Not for release."
+  },
+  "layers": {
+    "background": "background.png",
+    "body": "body.png",
+    "head": "head.png"
+  },
+  "anchors": {
+    "headPivot": [
+      135.0,
+      205.0
+    ]
+  },
+  "mouth": {
+    "anchor": [
+      135.0,
+      160.0
+    ],
+    "size": [
+      60.0,
+      40.0
+    ],
+    "visemes": {
+      "REST": "mouth_rest.png",
+      "AI": "mouth_ai.png",
+      "E": "mouth_e.png",
+      "O": "mouth_o.png",
+      "U": "mouth_u.png",
+      "MBP": "mouth_mbp.png",
+      "FV": "mouth_fv.png",
+      "L": "mouth_l.png",
+      "TH": "mouth_th.png",
+      "SZ": "mouth_sz.png",
+      "CHJ": "mouth_chj.png",
+      "RW": "mouth_rw.png"
+    }
+  },
+  "eyes": {
+    "anchor": [
+      135.0,
+      118.0
+    ],
+    "size": [
+      100.0,
+      30.0
+    ],
+    "open": "eyes_open.png",
+    "blink": [
+      "eyes_half.png",
+      "eyes_closed.png"
+    ]
+  },
+  "overlays": {
+    "smile": {
+      "image": "smile.png",
+      "anchor": [
+        135.0,
+        150.0
+      ],
+      "size": [
+        140.0,
+        40.0
+      ]
+    },
+    "nod": {
+      "image": "nod.png",
+      "anchor": [
+        135.0,
+        100.0
+      ],
+      "size": [
+        120.0,
+        30.0
+      ]
+    }
+  },
+  "loops": {
+    "idle": {
+      "fps": 2,
+      "frames": [
+        "idle_0.png",
+        "idle_1.png"
+      ]
+    },
+    "listening": {
+      "fps": 2,
+      "frames": [
+        "listen_0.png",
+        "listen_1.png"
+      ]
+    }
+  },
+  "motion": {
+    "yawPx": 4,
+    "pitchPx": 4,
+    "breathPx": 1,
+    "gazePx": 2
+  }
+}

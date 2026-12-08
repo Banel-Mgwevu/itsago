@@ -1,0 +1,12 @@
+{
+  "rule": [
+    {
+      "action": { "type": "Delete" },
+      "condition": {
+        "age": 31,
+        "matchesPrefix": ["users/"],
+        "matchesSuffix": ["/original.pdf", "/optimised.pdf", "/optimised.docx"]
+      }
+    }
+  ]
+}
