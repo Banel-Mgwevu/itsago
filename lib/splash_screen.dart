@@ -78,7 +78,9 @@ class _SplashScreenState extends State<SplashScreen>
     await AppStartup.ready.timeout(
         const Duration(seconds: 8), onTimeout: () {});
     final results = await Future.wait<Object?>([
-      availableCameras(),
+      // A camera problem must not stop the app opening: the interview
+      // re-scans and falls back to audio-only.
+      availableCameras().catchError((_) => <CameraDescription>[]),
       // Wait for Firebase Auth to restore the saved session (fires as soon
       // as it's known, instead of guessing with a fixed delay).
       FirebaseAuth.instance.authStateChanges().first
@@ -106,7 +108,7 @@ class _SplashScreenState extends State<SplashScreen>
       if (mounted) {
         Navigator.of(context).pushReplacement(PageRouteBuilder(
         pageBuilder: (ctx, __, ___) => ErrorApp(
-          message: 'Init failed: ',
+          message: "ITSAGO couldn't start. Check your connection and try again.",
           onRetry: () => Navigator.of(ctx).pushReplacement(
             MaterialPageRoute(builder: (_) => const SplashScreen()))),
         transitionsBuilder: (_, a, __, child) =>
