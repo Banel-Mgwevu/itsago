@@ -70,7 +70,10 @@ class _SplashScreenState extends State<SplashScreen>
     await Future.delayed(const Duration(milliseconds: 500));
     _textCtrl.forward();
     await Future.delayed(const Duration(milliseconds: 350));
-    _pulseCtrl.repeat(reverse: true);
+    // Respect "reduce motion": no endless pulse.
+    if (mounted && !MediaQuery.of(context).disableAnimations) {
+      _pulseCtrl.repeat(reverse: true);
+    }
     await Future.delayed(const Duration(milliseconds: 300));
     if (mounted) _navigate(boot);
   }
