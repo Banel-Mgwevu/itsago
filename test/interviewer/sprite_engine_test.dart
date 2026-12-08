@@ -334,7 +334,8 @@ void main() {
       expect(find.text('Lizzy'), findsOneWidget);
       expect(find.text('Amara'), findsOneWidget);
       expect(find.text('Thabo'), findsOneWidget);
-      expect(tester.getSemantics(find.bySemanticsLabel('Interviewer Lizzy, selected')), isNotNull);
+      expect(tester.getSemantics(find.bySemanticsLabel('Interviewer Lizzy, selected')),
+          matchesSemantics(label: 'Interviewer Lizzy, selected', isButton: true, hasSelectedState: true, isSelected: true, hasTapAction: true));
 
       await tester.tap(find.text('Thabo'));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
