@@ -5,6 +5,7 @@ import 'app_theme.dart';
 import 'main_menu_screen.dart';
 import 'notification_service.dart';
 import 'cloud_function_service.dart';
+import 'celebration.dart';
 
 class CompletionScreen extends StatefulWidget {
   final List<Map<String, dynamic>> allResults;
@@ -32,11 +33,44 @@ class _CompletionScreenState extends State<CompletionScreen>
 
   void _onResultsChanged() { if (mounted) setState(() {}); }
 
+  /// Sessions saved before this one (for "personal best" and "5th
+  /// practice"). Started first, before this session is saved.
+  Future<({int count, double? best})?>? _history;
+  InterviewCelebration? _celebration;
+  bool _showConfetti = false;
+
+  /// Finished properly: nothing skipped by leaving early, and at least
+  /// one answer was scored.
+  bool get _completedFully =>
+      widget.allResults.isNotEmpty &&
+      !widget.allResults.any((r) => r['transcript'] == '[NO RESPONSE - EXITED]') &&
+      _scored.isNotEmpty;
+
+  /// Runs once, when the results are ready. Never blocks them: the banner
+  /// sits above the results and the confetti ignores taps and removes
+  /// itself after 1.5 s.
+  Future<void> _celebrate() async {
+    if (_celebration != null || !_completedFully || !mounted) return;
+    final h = await (_history ?? Future.value(null))
+        .timeout(const Duration(seconds: 3), onTimeout: () => null)
+        .catchError((_) => null);
+    if (!mounted || _celebration != null) return;
+    final c = InterviewCelebration.from(
+        score: _avgConfidence, previousCount: h?.count, previousBest: h?.best);
+    setState(() {
+      _celebration = c;
+      _showConfetti = c.confetti && !AppMotion.reduced(context);
+    });
+    AppMotion.tap();
+  }
+
   @override
   void initState() {
     super.initState();
+    _history = ProgressService.getHistorySummary();
     final done = widget.reviewsDone;
     if (done == null || !widget.allResults.any(_isPending)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _celebrate());
       _fetchFeedback();
       return;
     }
@@ -47,6 +81,7 @@ class _CompletionScreenState extends State<CompletionScreen>
       if (mounted) {
         setState(() => _reviewing = false);
         _entryCtrl.forward(from: 0);
+        _celebrate();
       }
       // Runs even if they've left this screen, so the session still saves.
       _fetchFeedback();
@@ -465,7 +500,7 @@ class _CompletionScreenState extends State<CompletionScreen>
   Widget build(BuildContext context) {
     return Scaffold(
         backgroundColor: AppColors.cream,
-        body: SafeArea(child: Column(children: [
+        body: Stack(children: [SafeArea(child: Column(children: [
 
           // - Poster header -
           Container(
@@ -499,6 +534,8 @@ class _CompletionScreenState extends State<CompletionScreen>
               builder: (_, __) => _reviewing ? _scoringView() : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                if (_celebration != null)
+                  CelebrationBanner(celebration: _celebration!),
 
                 // - Grade card -
                 FadeTransition(opacity: _fade(0.0, 0.5),
@@ -816,7 +853,12 @@ class _CompletionScreenState extends State<CompletionScreen>
                           color: AppColors.dim, letterSpacing: 1))))),
                 ])),
               ])))),
-        ])));
+        ])),
+          // Confetti for a strong or good finish: ignores taps, removes itself.
+          if (_showConfetti)
+            Positioned.fill(child: ConfettiBurst(
+              onDone: () { if (mounted) setState(() => _showConfetti = false); })),
+        ]));
   }
 
   Widget _qAITile(Map<String, dynamic> d) {
