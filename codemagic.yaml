@@ -31,12 +31,31 @@ workflows:
           # latest TestFlight build number + 1. The old formula (Codemagic's
           # counter + 100) is kept as a floor in case the lookup fails.
           APP_STORE_APPLE_ID=6818790329
-          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" 2>/dev/null || echo 0)
-          case "$LATEST" in ''|*[!0-9]*) LATEST=0 ;; esac
-          NEXT=$((LATEST + 1))
+          echo "App Store Connect key in use: ${APP_STORE_CONNECT_KEY_IDENTIFIER:-not exposed to scripts} (expected 8D78B55864)"
+          if OUT=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" 2>/tmp/testflight_lookup.log); then
+            LATEST=$(printf '%s\n' "$OUT" | tail -n 1 | tr -d '[:space:]')
+          else
+            LATEST=""
+          fi
           FLOOR=$((BUILD_NUMBER + 100))
-          if [ "$NEXT" -lt "$FLOOR" ]; then NEXT=$FLOOR; fi
-          echo "Latest TestFlight build: $LATEST -> building $NEXT"
+          case "$LATEST" in
+            ''|*[!0-9]*)
+              echo "WARNING: TestFlight lookup FAILED for app $APP_STORE_APPLE_ID - using the fallback (Codemagic build counter + 100 = $FLOOR)."
+              echo "Reason from app-store-connect:"
+              tail -n 5 /tmp/testflight_lookup.log || true
+              echo "Check that the 'ITSAGO ASC Key' integration uses an active key that can see this app."
+              LATEST=0
+              ;;
+            *)
+              echo "TestFlight lookup OK: latest build for app $APP_STORE_APPLE_ID is $LATEST."
+              ;;
+          esac
+          NEXT=$((LATEST + 1))
+          if [ "$NEXT" -lt "$FLOOR" ]; then
+            echo "Using the floor $FLOOR (higher than $NEXT)."
+            NEXT=$FLOOR
+          fi
+          echo "Building iOS build number $NEXT"
           flutter build ipa --release \
             --build-number=$NEXT \
             --export-options-plist=/Users/builder/export_options.plist
