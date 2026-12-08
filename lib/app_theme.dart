@@ -269,17 +269,26 @@ class AppWidgets {
   }
 
   // ── Back button — white box with hard shadow ──────────────
-  static Widget backButton(BuildContext context) {
-    return GestureDetector(
-      onTap: () => Navigator.of(context).pop(),
-      child: Container(
+  static Widget backButton(BuildContext context, {VoidCallback? onTap}) {
+    final tap = onTap ?? () => Navigator.of(context).maybePop();
+    // Looks 38 dp but the tap area is 48 dp (accessibility minimum).
+    return Semantics(
+      button: true,
+      label: MaterialLocalizations.of(context).backButtonTooltip,
+      excludeSemantics: true,
+      onTap: tap,
+      child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: tap,
+      child: SizedBox(width: AppSizes.minTap, height: AppSizes.minTap,
+        child: Center(child: Container(
         width: 38, height: 38,
         decoration: const BoxDecoration(
           color: AppColors.white,
           border: AppBorders.ink2,
           boxShadow: [AppShadows.hard3]),
         child: const Icon(Icons.arrow_back_rounded,
-          color: AppColors.ink, size: 18)));
+          color: AppColors.ink, size: 18))))));
   }
 
   // ── Primary CTA button ────────────────────────────────────
@@ -292,7 +301,7 @@ class AppWidgets {
   }) {
     final bg = color ?? AppColors.ink;
     return GestureDetector(
-      onTap: onTap,
+      onTap: onTap == null ? null : () { HapticFeedback.lightImpact(); onTap(); },
       child: Container(
         width: double.infinity, height: height,
         decoration: BoxDecoration(

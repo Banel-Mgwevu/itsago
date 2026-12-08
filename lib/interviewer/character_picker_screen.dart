@@ -63,10 +63,7 @@ class _CharacterPickerScreenState extends State<CharacterPickerScreen> {
         AppWidgets.header(
           title: 'INTERVIEWER',
           context: context,
-          leading: Semantics(
-            button: true,
-            label: 'Back',
-            child: SizedBox(width: 48, height: 48, child: Center(child: AppWidgets.backButton(context))))),
+          leading: AppWidgets.backButton(context)),
         Expanded(
           child: options == null
               ? const Center(child: CircularProgressIndicator(color: AppColors.ink))
