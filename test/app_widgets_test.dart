@@ -37,4 +37,10 @@ void main() {
         scale: 2));
     expect(t.takeException(), isNull);
   });
+
+  testWidgets('AI disclaimer: readable text, no overflow at 2x on 360 dp', (t) async {
+    await t.pumpWidget(_host(Padding(padding: const EdgeInsets.all(16), child: AppWidgets.aiDisclaimer()), scale: 2));
+    expect(find.text(AppWidgets.aiDisclaimerText), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 }
