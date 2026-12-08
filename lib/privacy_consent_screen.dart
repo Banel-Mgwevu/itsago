@@ -171,7 +171,7 @@ class _PrivacyConsentScreenState extends State<PrivacyConsentScreen>
                       _point(Icons.gpp_good_rounded, AppColors.ink,
                         'Your POPIA rights',
                         'Access, correct or delete your data anytime from '
-                        'Settings, or email support@itsago.co.za - we reply '
+                        'Settings, or email support@itsago.app - we reply '
                         'within 72 hours.'),
                     ]))))
               ,

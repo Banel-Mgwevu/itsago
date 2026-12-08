@@ -138,7 +138,7 @@ class _AboutScreenState extends State<AboutScreen>
                             style: AppText.body),
                           const SizedBox(height: 14),
                           _contactRow(Icons.email_rounded,
-                            'support@itsago.ai', AppColors.blue),
+                            'support@itsago.app', AppColors.blue),
                           const SizedBox(height: 8),
                           _contactRow(Icons.language_rounded,
                             'www.itsago.app', AppColors.blue),

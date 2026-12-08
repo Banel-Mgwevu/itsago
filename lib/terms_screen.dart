@@ -107,7 +107,7 @@ class _TermsScreenState extends State<TermsScreen>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                        _link('📧', 'banele.mgwevu@itsago.app'),
+                        _link('📧', 'support@itsago.app'),
                         const SizedBox(height: 6),
                         _link('🌐', 'www.itsago.ai'),
                         const SizedBox(height: 6),
