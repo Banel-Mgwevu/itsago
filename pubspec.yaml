@@ -88,6 +88,5 @@ flutter_icons:
 flutter:
   uses-material-design: true
   assets:
-    - assets/logo.png
     - assets/avatar/interviewer.html
     - assets/avatar/anam.js
