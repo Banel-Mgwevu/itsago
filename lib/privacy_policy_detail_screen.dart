@@ -74,7 +74,8 @@ class PrivacyPolicyDetailScreen extends StatelessWidget {
                   'AI scoring',
                   'Your transcript (text only, never video or audio) '
                   'goes to Google\'s Gemini AI to score answers and '
-                  'generate coaching feedback.'),
+                  'generate coaching feedback. We ask for your consent when '
+                  'you sign in, before anything is sent.'),
                 _point(Icons.gpp_good_rounded, AppColors.ink,
                   'Your POPIA rights',
                   'Access, correct or delete your data anytime from '
@@ -134,11 +135,12 @@ class PrivacyPolicyDetailScreen extends StatelessWidget {
                   'account. With Apple you can choose to hide your email.'),
                 _point(Icons.description_rounded, AppColors.red,
                   'CV Builder',
-                  'CVs you upload to Revamp are processed by AI and stored '
-                  'securely so you can download them again. CVs you build '
-                  'yourself stay on your phone. Either way, your CV is only '
-                  'used to create your CV - never shared or used to train '
-                  'AI models.'),
+                  'CVs you upload to Revamp are processed by Google\'s Gemini '
+                  'AI. CVs you revamp or build are saved to My CVs (with their '
+                  'PDF and Word files) so you can download them again, and '
+                  'are deleted automatically 30 days after they\'re created. '
+                  'Your CV is only used to create your CV - never shared or '
+                  'used to train AI models.'),
                 _point(Icons.chat_bubble_rounded, AppColors.amber,
                   'AI Coach chat',
                   'Messages you send the AI Coach are sent to Google\'s '
@@ -197,9 +199,38 @@ class PrivacyPolicyDetailScreen extends StatelessWidget {
                   'name, answers or CV.'),
                 _point(Icons.public_rounded, AppColors.amber,
                   'Where your data is stored',
-                  'We use Google Cloud and Firebase, which may store and '
-                  'process data on servers outside South Africa, with '
-                  'safeguards in place as POPIA requires.'),
+                  'Your account data, interview history and saved CVs are '
+                  'stored by Google Firebase in the United States. Gemini AI, '
+                  'speech-to-text and the interviewer\'s voice also run on '
+                  'Google servers outside South Africa. Safeguards are in '
+                  'place as POPIA requires.'),
+                _point(Icons.record_voice_over_rounded, AppColors.blue,
+                  'Interviewer voice',
+                  'The interviewer\'s questions are turned into speech by '
+                  'Google Cloud Text-to-Speech. Only the question text is '
+                  'sent - never your voice or answers.'),
+                _point(Icons.event_rounded, AppColors.red,
+                  'Google Calendar (optional)',
+                  'If you connect Google Calendar to the AI Coach, the app '
+                  'reads your events (read-only) to find upcoming interviews. '
+                  'Only the title and date of matching events are sent to '
+                  'Gemini - never locations, attendees or descriptions. You '
+                  'can disconnect it in your Google account settings.'),
+                _point(Icons.timer_rounded, AppColors.ink,
+                  'How long we keep your data',
+                  '• CVs: CVs you upload or create, and their PDF and Word '
+                  'files, are deleted automatically 30 days after they\'re '
+                  'created.\n'
+                  '• Interview history and profile: kept while your account '
+                  'is active, so you can track your progress.\n'
+                  '• Deleting your account: you can delete your account and '
+                  'data at any time in Settings → My Data & Privacy. We '
+                  'delete it within 30 days of your request.\n'
+                  '• On your phone: some information stays on your device, '
+                  'such as coach chats and CV drafts, until you clear the '
+                  'app\'s data or uninstall it.\n'
+                  '• Purchase records: kept for as long as the law requires '
+                  'for financial and tax purposes.'),
               ])),
           ]))),
       ])));
