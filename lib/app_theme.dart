@@ -299,6 +299,24 @@ class AppWidgets {
   }
 
   // ── Bauhaus info card (colour header + white body) ────────
+  /// Shown under AI scores (interview results, CV before/after scores).
+  static const String aiDisclaimerText =
+      'AI-generated guidance. It may contain errors and doesn\'t guarantee '
+      'any job or interview outcome.';
+
+  static Widget aiDisclaimer() => Semantics(
+    container: true,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Padding(
+          padding: EdgeInsets.only(top: 1),
+          child: Icon(Icons.info_outline_rounded, size: 14, color: AppColors.dim)),
+        const SizedBox(width: 6),
+        Expanded(child: Text(aiDisclaimerText,
+          style: AppText.caption.copyWith(fontSize: 11, height: 1.4))),
+      ])));
+
   static Widget infoCard({
     required String title,
     required String body,

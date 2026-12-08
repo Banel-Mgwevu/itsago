@@ -770,6 +770,7 @@ class _CompletionScreenState extends State<CompletionScreen>
                           ? 'Strong overall score of ${_avgConfidence.round()}%. Keep up structured, clear answers.'
                           : 'Confidence at ${_avgConfidence.round()}%. Try the STAR method: Situation - Task - Action - Result.',
                       ),
+                      AppWidgets.aiDisclaimer(),
                     ]))),
 
                 const SizedBox(height: 32),

@@ -876,7 +876,7 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
         _dlOption(Icons.description,    'SAVE AS WORD (.DOCX)', 'Best if you want to make personal edits first', AppColors.blue, _downloadWord),
         const SizedBox(height: 20),
 
-        if (_hasScores) ...[_transformationCard(), const SizedBox(height: 20)],
+        if (_hasScores) ...[_transformationCard(), AppWidgets.aiDisclaimer(), const SizedBox(height: 12)],
 
         // - SHARE BUTTONS -
         GestureDetector(onTap: _share,
@@ -1572,7 +1572,7 @@ Max 5 gaps. Return ONLY the JSON.''';
             Text('Saved to your Downloads folder', style: TextStyle(fontSize: 12, color: Colors.white70), textAlign: TextAlign.center),
           ])),
         const SizedBox(height: 20),
-        if (_hasScores) ...[_transformationCard(), const SizedBox(height: 20)],
+        if (_hasScores) ...[_transformationCard(), AppWidgets.aiDisclaimer(), const SizedBox(height: 12)],
         // Share on WhatsApp - viral button
         GestureDetector(onTap: _shareWhatsApp,
           child: Container(width: double.infinity, height: 56,
