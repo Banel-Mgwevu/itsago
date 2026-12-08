@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'dart:async';
 import 'dart:math';
 import 'app_theme.dart';
@@ -74,7 +75,10 @@ class _SplashScreenState extends State<SplashScreen>
       // has been running during the animation - make sure it's finished.
       await AppStartup.ready.timeout(
           const Duration(seconds: 8), onTimeout: () {});
-      final cameras = await availableCameras();
+      // A camera problem must not stop the app opening: the interview
+      // re-scans and falls back to audio-only.
+      final cameras = await availableCameras()
+          .catchError((_) => <CameraDescription>[]);
       if (!mounted) return;
       // Wait for Firebase Auth to restore the saved session (fires as soon
       // as it's known, instead of guessing with a fixed delay).
@@ -89,10 +93,12 @@ class _SplashScreenState extends State<SplashScreen>
         transitionsBuilder: (_, a, __, child) =>
             FadeTransition(opacity: a, child: child),
         transitionDuration: const Duration(milliseconds: 400)));
-    } catch (e) {
+    } catch (e, st) {
+      FirebaseCrashlytics.instance.recordError(e, st, reason: 'splash navigate');
       if (mounted) {
         Navigator.of(context).pushReplacement(PageRouteBuilder(
-        pageBuilder: (_, __, ___) => ErrorApp(message: 'Init failed: $e'),
+        pageBuilder: (_, __, ___) => const ErrorApp(message:
+          "ITSAGO couldn't start. Check your connection, then close and reopen the app."),
         transitionsBuilder: (_, a, __, child) =>
             FadeTransition(opacity: a, child: child),
         transitionDuration: const Duration(milliseconds: 400)));

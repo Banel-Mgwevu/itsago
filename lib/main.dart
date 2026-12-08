@@ -53,7 +53,8 @@ void main() async {
     AppStartup.ready = _initInBackground();
     runApp(const ItagoApp());
   } catch (e) {
-    runApp(ErrorApp(message: 'Failed to initialize app: ${e.toString()}'));
+    runApp(const ErrorApp(message:
+        "ITSAGO couldn't start. Check your connection, then close and reopen the app."));
   }
 }
 
