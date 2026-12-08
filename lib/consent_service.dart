@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_version.dart';
@@ -27,21 +29,40 @@ class ConsentService {
         },
       };
 
-  /// Saves the current versions for the signed-in user. Returns false if
-  /// it couldn't be saved (e.g. offline); the caller may ask again later.
+  /// How long to wait for the server to confirm. The write is saved on the
+  /// phone straight away and Firestore sends it when there's a connection
+  /// (also after a restart), so a slow network never holds anyone up.
+  static const Duration serverWait = Duration(seconds: 8);
+
+  /// Saves the current versions for the signed-in user. Returns true once
+  /// saved (on the server, or on the phone waiting to sync). Returns false
+  /// only on a real error, which is logged to Crashlytics; never throws.
   static Future<bool> recordAcceptance() async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return false;
     try {
-      await FirebaseFirestore.instance
-          .collection('users').doc(uid)
-          .set(record(), SetOptions(merge: true));
+      try {
+        await FirebaseFirestore.instance
+            .collection('users').doc(uid)
+            .set(record(), SetOptions(merge: true))
+            .timeout(serverWait);
+      } on TimeoutException {
+        _log('consent saved on the phone; will sync when online');
+      }
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(prefKey, LegalVersions.terms);
       return true;
-    } catch (_) {
+    } catch (e, st) {
+      try {
+        FirebaseCrashlytics.instance.recordError(e, st,
+            reason: 'consent record failed', fatal: false);
+      } catch (_) {}
       return false;
     }
+  }
+
+  static void _log(String m) {
+    try { FirebaseCrashlytics.instance.log(m); } catch (_) {}
   }
 
   /// True when a signed-in user hasn't accepted the current Terms version

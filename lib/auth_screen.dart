@@ -8,6 +8,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'app_theme.dart';
 import 'terms_screen.dart';
@@ -87,7 +88,9 @@ class _AuthScreenState extends State<AuthScreen>
     await prefs.setString(
         'privacy_consent_accepted_at', DateTime.now().toIso8601String());
     // Server-side record of the Terms, Privacy and AI-consent versions.
-    await ConsentService.recordAcceptance();
+    // Not awaited: sign-in never waits on it (it saves on the phone at
+    // once, syncs when online, and logs real failures to Crashlytics).
+    unawaited(ConsentService.recordAcceptance());
 
     final uid = user?.uid;
     final pendingJson = prefs.getString('pending_profile_data');
@@ -97,7 +100,9 @@ class _AuthScreenState extends State<AuthScreen>
         if (profile.isNotEmpty) {
           profile['profileCompletedAt'] = FieldValue.serverTimestamp();
           await FirebaseFirestore.instance.collection('users').doc(uid)
-              .set(profile, SetOptions(merge: true));
+              .set(profile, SetOptions(merge: true))
+              // Saved on the phone at once; don't hold sign-in for the server.
+              .timeout(ConsentService.serverWait);
         }
       } catch (e) {
         if (kDebugMode) appLog('Profile sync failed (non-fatal): $e');
