@@ -109,11 +109,11 @@ class _TermsScreenState extends State<TermsScreen>
                         children: [
                         _link('📧', 'support@itsago.app'),
                         const SizedBox(height: 6),
-                        _link('🌐', 'www.itsago.ai'),
+                        _link('🌐', 'www.itsago.app'),
                         const SizedBox(height: 6),
-                        _link('🔒', 'www.itsago.ai/privacy'),
+                        _link('🔒', 'www.itsago.app/privacy'),
                         const SizedBox(height: 6),
-                        _link('⚖️', 'www.itsago.ai/terms'),
+                        _link('⚖️', 'www.itsago.app/terms'),
                       ])),
                     const SizedBox(height: 10),
                     Text('To cancel a paid subscription, use your Google Play or App Store '
