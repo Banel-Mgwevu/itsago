@@ -58,6 +58,12 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   Future<void> _runSequence() async {
+    // Start the real startup work now, alongside the animation, instead of
+    // after it: the splash is shown only as long as it's needed (about
+    // 1.4 s minimum so the logo animation reads, never the old fixed 2.9 s
+    // plus loading).
+    final boot = _prepare();
+    boot.then<void>((_) {}, onError: (Object _) {}); // handled in _navigate
     _geoCtrl.forward();
     await Future.delayed(const Duration(milliseconds: 250));
     _logoCtrl.forward();
@@ -65,27 +71,34 @@ class _SplashScreenState extends State<SplashScreen>
     _textCtrl.forward();
     await Future.delayed(const Duration(milliseconds: 350));
     _pulseCtrl.repeat(reverse: true);
-    await Future.delayed(const Duration(milliseconds: 1800));
-    if (mounted) _navigate();
+    await Future.delayed(const Duration(milliseconds: 300));
+    if (mounted) _navigate(boot);
   }
 
-  Future<void> _navigate() async {
-    try {
-      // Background startup (subscriptions, notifications, remote config)
-      // has been running during the animation - make sure it's finished.
-      await AppStartup.ready.timeout(
-          const Duration(seconds: 8), onTimeout: () {});
-      final cameras = await availableCameras();
-      if (!mounted) return;
-      await NotificationService().checkAndRequestPermissions();
+  Future<(List<CameraDescription>, User?)> _prepare() async {
+    // Background startup (subscriptions, notifications, remote config).
+    await AppStartup.ready.timeout(
+        const Duration(seconds: 8), onTimeout: () {});
+    final results = await Future.wait<Object?>([
+      availableCameras(),
       // Wait for Firebase Auth to restore the saved session (fires as soon
       // as it's known, instead of guessing with a fixed delay).
-      final user = await FirebaseAuth.instance.authStateChanges().first
+      FirebaseAuth.instance.authStateChanges().first
           .timeout(const Duration(seconds: 3),
-              onTimeout: () => FirebaseAuth.instance.currentUser);
+              onTimeout: () => FirebaseAuth.instance.currentUser),
+    ]);
+    return (results[0] as List<CameraDescription>, results[1] as User?);
+  }
+
+  Future<void> _navigate(Future<(List<CameraDescription>, User?)> boot) async {
+    try {
+      final (cameras, user) = await boot;
+      if (!mounted) return;
+      await NotificationService().checkAndRequestPermissions();
       if (!mounted) return;
       Navigator.of(context).pushReplacement(PageRouteBuilder(
         pageBuilder: (_, __, ___) => user != null
+
             ? MainMenuScreen(cameras: cameras)
             : OnboardingScreen(cameras: cameras),
         transitionsBuilder: (_, a, __, child) =>
