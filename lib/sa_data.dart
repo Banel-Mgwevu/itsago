@@ -54,7 +54,7 @@ class SAData {
   // (e.g. graduate vs. career-changer messaging) without asking for
   // something as precise/sensitive as an exact birthdate.
   static const List<String> ageRanges = [
-    'Below 18', '18–24', '25–34', '35–44', '45–54', '55+',
+    '16–17', '18–24', '25–34', '35–44', '45–54', '55+',
   ];
 
   // 26 public universities.
