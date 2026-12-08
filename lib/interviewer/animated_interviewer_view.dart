@@ -1,4 +1,5 @@
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 
 import 'interviewer_controller.dart';
@@ -14,6 +15,15 @@ class AnimatedInterviewerView extends StatefulWidget {
 
   @override
   State<AnimatedInterviewerView> createState() => _AnimatedInterviewerViewState();
+
+  /// What a screen reader announces when the interviewer enters [s].
+  static String? announcementFor(InterviewerState s, String name) => switch (s) {
+        InterviewerState.listening => 'Your turn to answer. $name is listening.',
+        InterviewerState.thinking => '$name is thinking.',
+        InterviewerState.goodbye => '$name is saying goodbye.',
+        InterviewerState.error => 'Video interviewer unavailable. Continuing with voice.',
+        _ => null,
+      };
 }
 
 class _AnimatedInterviewerViewState extends State<AnimatedInterviewerView>
@@ -28,6 +38,7 @@ class _AnimatedInterviewerViewState extends State<AnimatedInterviewerView>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _c.state.addListener(_onState);
     _ticker.start();
   }
 
@@ -41,7 +52,11 @@ class _AnimatedInterviewerViewState extends State<AnimatedInterviewerView>
   @override
   void didUpdateWidget(AnimatedInterviewerView old) {
     super.didUpdateWidget(old);
-    if (old.controller != widget.controller) _rendered = null;
+    if (old.controller != widget.controller) {
+      _rendered = null;
+      if (!old.controller.isDisposed) old.controller.state.removeListener(_onState);
+      widget.controller.state.addListener(_onState);
+    }
   }
 
   void _onTick(Duration elapsed) {
@@ -51,7 +66,28 @@ class _AnimatedInterviewerViewState extends State<AnimatedInterviewerView>
       _ticker.stop();
       return;
     }
-    _c.tick(dt);
+    try {
+      _c.tick(dt);
+    } catch (e, s) {
+      // Never let an animation error escape into the interview.
+      _ticker.stop();
+      _c.reportFailure('lifecycle', e, s);
+    }
+  }
+
+  InterviewerState? _announced;
+
+  /// Screen readers hear whose turn it is. Speaking is not announced: the
+  /// interviewer's own voice is already playing, and an announcement would
+  /// talk over her.
+  void _onState() {
+    if (_c.isDisposed || !mounted) return;
+    final s = _c.state.value;
+    final msg = AnimatedInterviewerView.announcementFor(s, _c.name);
+    if (msg == null || s == _announced) return;
+    _announced = s;
+    final view = View.maybeOf(context);
+    if (view != null) SemanticsService.sendAnnouncement(view, msg, Directionality.maybeOf(context) ?? TextDirection.ltr);
   }
 
   @override
@@ -69,6 +105,7 @@ class _AnimatedInterviewerViewState extends State<AnimatedInterviewerView>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    if (!_c.isDisposed) _c.state.removeListener(_onState);
     _ticker.dispose();
     super.dispose();
   }
@@ -82,7 +119,6 @@ class _AnimatedInterviewerViewState extends State<AnimatedInterviewerView>
       builder: (_, s, child) => Semantics(
         label: 'Interviewer ${_c.name}, ${_describe(s)}',
         image: true,
-        liveRegion: true,
         child: ExcludeSemantics(child: child),
       ),
     );

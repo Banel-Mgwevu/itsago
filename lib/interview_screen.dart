@@ -4,11 +4,13 @@ import 'package:camera/camera.dart';
 import 'app_theme.dart';
 import 'avatar_interviewer.dart';
 import 'completion_screen.dart';
+import 'interview_call_widgets.dart';
 import 'interview_manager.dart';
 import 'interviewer/animated_interviewer_view.dart';
 import 'interviewer/interviewer_controller.dart';
 import 'interviewer/interviewer_factory.dart';
 import 'interviewer/interviewer_flags.dart';
+import 'interviewer/interviewer_monitor.dart';
 
 class InterviewScreen extends StatefulWidget {
   final List<CameraDescription> cameras;
@@ -72,7 +74,8 @@ class _InterviewScreenState extends State<InterviewScreen> {
     switch (flags.mode) {
       case InterviewerMode.animated:
         _interviewer = InterviewerFactory.create(
-            flags: flags, interviewStyle: widget.interviewStyle);
+            flags: flags, interviewStyle: widget.interviewStyle,
+            monitor: const FirebaseInterviewerMonitor());
         _interviewer!.failure.addListener(_onInterviewerFailure);
       case InterviewerMode.anam:
         _avatar = AvatarInterviewer(questionCount: widget.questions.length);
@@ -591,24 +594,11 @@ class _InterviewScreenState extends State<InterviewScreen> {
     final yourTurn = _isRecording;
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 200),
-      child: Container(
+      child: InterviewCaptionBox(
         key: ValueKey('cap$_qIdx$yourTurn'),
-        padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.62),
-          borderRadius: BorderRadius.circular(12)),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min, children: [
-          Text(yourTurn ? 'QUESTION' : _interviewerName.toUpperCase(),
-            style: AppText.label.copyWith(
-              color: yourTurn ? Colors.white60 : AppColors.amber, fontSize: 9)),
-          const SizedBox(height: 4),
-          Text(_questionText,
-            maxLines: 5, overflow: TextOverflow.ellipsis,
-            style: AppText.body.copyWith(
-              color: Colors.white, fontSize: 14, height: 1.4)),
-        ])));
+        speaker: _interviewerName,
+        text: _questionText,
+        yourTurn: yourTurn));
   }
 
   /// "Wrapping up" - they've gone quiet after answering; the bar fills
@@ -677,6 +667,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
               bg: _captions ? AppColors.amber : const Color(0xFF2A2D3E),
               fg: _captions ? AppColors.ink : Colors.white,
               label: 'Captions',
+              toggled: _captions,
               onTap: () => setState(() => _captions = !_captions)),
             // Optional: finish now instead of waiting for the pause.
             _roundButton(
@@ -704,24 +695,10 @@ class _InterviewScreenState extends State<InterviewScreen> {
     required String label,
     required VoidCallback? onTap,
     bool wide = false,
-  }) => Semantics(
-    button: onTap != null, label: label,
-    child: GestureDetector(
-      onTap: onTap,
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          width: wide ? 72 : 54, height: 54,
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(27),
-            border: AppBorders.ink2,
-            boxShadow: const [AppShadows.hard3]),
-          child: Icon(icon, color: fg, size: 24)),
-        const SizedBox(height: 6),
-        Text(label, style: AppText.caption.copyWith(
-          color: Colors.white70, fontSize: 11)),
-      ])));
+    bool? toggled,
+  }) => CallControlButton(
+    icon: icon, background: bg, foreground: fg,
+    label: label, onTap: onTap, wide: wide, toggled: toggled);
 
   // ── QUESTION SCREEN ────────────────────────────────────
   Widget _questionScreen() => Scaffold(
