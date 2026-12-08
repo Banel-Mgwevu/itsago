@@ -86,3 +86,7 @@ keystore-details.txt
 .env
 .env.*
 *service-account*.json
+
+# Firestore rules test tooling
+firestore-tests/node_modules/
+firestore-debug.log
