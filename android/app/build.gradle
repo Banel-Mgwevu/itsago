@@ -37,7 +37,7 @@ android {
         applicationId = "com.itsago.interviewai"
         minSdkVersion flutter.minSdkVersion
         targetSdk = 36
-        versionCode = 54
+        versionCode = 55
         versionName flutter.versionName
     }
     // Upload-key signing. Secrets are never in this file:
