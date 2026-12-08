@@ -195,7 +195,7 @@ class _AboutScreenState extends State<AboutScreen>
     },
     {
       'title': 'KEY FEATURES',
-      'body':  'Real-time video analysis · Body language coaching · AI-generated questions · ATS CV Builder with 4 professional designs · Google Calendar integration · Confidence scoring',
+      'body':  'Eye contact and framing checks · Filler word tracking · AI-generated questions · ATS CV Builder with 6 professional designs · Google Calendar integration · Confidence scoring',
       'color': AppColors.red,
       'icon':  Icons.star_rounded,
     },
