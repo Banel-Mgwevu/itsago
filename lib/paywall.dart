@@ -227,7 +227,8 @@ class _PaywallDialogState extends State<_PaywallDialog>
   String get _annualPerMonth => _money(_annualProduct!, divideBy: 12);
   String get _stampPrice {
     if (!_ready) return _loading ? '...' : '–';
-    return (_annual && _annualProduct != null) ? _annualPerMonth : _price;
+    // Apple 3.1.2(c): the amount actually billed is the main price.
+    return (_annual && _annualProduct != null) ? _annualTotal : _price;
   }
 
   int get _savePercent {
@@ -395,8 +396,8 @@ class _PaywallDialogState extends State<_PaywallDialog>
                               ])),
                             const SizedBox(height: 4),
                             Text(_annual
-                                ? 'Billed once a year through ${StoreConfig.storeName}. Renews automatically. Cancel any time.'
-                                : 'Billed monthly through ${StoreConfig.storeName}. Renews automatically. Cancel any time.',
+                                ? 'Billed once a year through ${StoreConfig.storeName}. Renews automatically. Cancel any time in ${StoreConfig.storeBrand} subscriptions.'
+                                : 'Billed monthly through ${StoreConfig.storeName}. Renews automatically. Cancel any time in ${StoreConfig.storeBrand} subscriptions.',
                               style: AppText.caption, textAlign: TextAlign.center),
                             const SizedBox(height: 2),
                             // Required by Apple (3.1.2) and good practice on Android.
@@ -514,7 +515,8 @@ class _PaywallDialogState extends State<_PaywallDialog>
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     color: AppColors.ink,
-                    child: Text('A MONTH', style: AppText.label.copyWith(
+                    child: Text(_annual && _annualProduct != null ? 'A YEAR' : 'A MONTH',
+                      style: AppText.label.copyWith(
                       color: AppColors.amber, fontSize: 8.5))),
                 ]))),
             ]),
@@ -562,8 +564,8 @@ class _PaywallDialogState extends State<_PaywallDialog>
         Expanded(child: _planTile(
           selected: _annual,
           title: 'ANNUAL',
-          price: '$_annualPerMonth/mo',
-          note: '$_annualTotal once a year',
+          price: '$_annualTotal/yr',
+          note: 'Billed once a year ($_annualPerMonth/mo)',
           badge: _savePercent > 0 ? 'SAVE $_savePercent%' : null,
           onTap: () => _selectPlan(true))),
       ]),
