@@ -17,6 +17,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'app_theme.dart';
+import 'cv_glow_up_screen.dart';
 import 'ats_scoring_service.dart';
 import 'cv_storage_service.dart';
 import 'cv_documents.dart';
@@ -1296,6 +1297,15 @@ Max 5 gaps. Return ONLY the JSON.''';
       if (!mounted) return;
       setState(() => _state = _S.designPicker);
       _saveSession();
+      if (scores != null && mounted) {
+        // The glow-up reveal: before -> after, then back here to pick a design.
+        Navigator.of(context).push(MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => CvGlowUpScreen(
+            before: scores.before.score,
+            after:  scores.after.score,
+            tips:   scores.after.quickWins)));
+      }
     } catch (e) { _err('Failed to generate CVs: $e'); }
   }
 
