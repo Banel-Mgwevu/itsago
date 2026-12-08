@@ -2,6 +2,7 @@
 import 'package:camera/camera.dart';
 import 'app_theme.dart';
 import 'legal_versions.dart';
+import 'store_config.dart';
 
 class TermsScreen extends StatefulWidget {
   final List<CameraDescription> cameras;
@@ -117,7 +118,7 @@ class _TermsScreenState extends State<TermsScreen>
                         _link('⚖️', 'www.itsago.app/terms'),
                       ])),
                     const SizedBox(height: 10),
-                    Text('To cancel a paid subscription, use your Google Play or App Store '
+                    Text('To cancel a paid subscription, use your ${StoreConfig.storeBrand} '
                       'subscription settings directly - this keeps cancellation in your '
                       'control at all times. Email us if you need help finding it.',
                       style: AppText.caption.copyWith(height: 1.5)),
