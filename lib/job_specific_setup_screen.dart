@@ -3,10 +3,15 @@ import 'package:camera/camera.dart';
 import 'app_theme.dart';
 import 'loading_screen.dart';
 import 'paywall.dart';
+import 'notification_service.dart';
 
 class JobSpecificSetupScreen extends StatefulWidget {
   final List<CameraDescription> cameras;
-  const JobSpecificSetupScreen({super.key, required this.cameras});
+  /// Pre-filled when opened from a "practise your role again" reminder.
+  final String? initialCompany;
+  final String? initialJobTitle;
+  const JobSpecificSetupScreen({super.key, required this.cameras,
+      this.initialCompany, this.initialJobTitle});
   @override
   State<JobSpecificSetupScreen> createState() => _JobSpecificSetupScreenState();
 }
@@ -14,8 +19,8 @@ class JobSpecificSetupScreen extends StatefulWidget {
 class _JobSpecificSetupScreenState extends State<JobSpecificSetupScreen>
     with TickerProviderStateMixin {
 
-  final _companyCtrl = TextEditingController();
-  final _jobTitleCtrl = TextEditingController();
+  late final _companyCtrl = TextEditingController(text: widget.initialCompany ?? '');
+  late final _jobTitleCtrl = TextEditingController(text: widget.initialJobTitle ?? '');
   final _jobDescCtrl = TextEditingController();
   bool _companyError = false;
   bool _jobTitleError = false;
@@ -62,6 +67,7 @@ class _JobSpecificSetupScreenState extends State<JobSpecificSetupScreen>
     final company  = _companyCtrl.text.trim();
     final jobTitle = _jobTitleCtrl.text.trim();
     final realJobDesc = _jobDescCtrl.text.trim();
+    NotificationService().rememberPractice(role: jobTitle, company: company);
 
     // A real pasted job posting gives the AI actual responsibilities,
     // skills and tools to write questions from - far more specific than

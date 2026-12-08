@@ -8,7 +8,6 @@ import 'celebration.dart';
 import 'main.dart';
 import 'main_menu_screen.dart';
 import 'onboarding_screen.dart';
-import 'notification_service.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -77,7 +76,6 @@ class _SplashScreenState extends State<SplashScreen>
           const Duration(seconds: 8), onTimeout: () {});
       final cameras = await availableCameras();
       if (!mounted) return;
-      await NotificationService().checkAndRequestPermissions();
       // Wait for Firebase Auth to restore the saved session (fires as soon
       // as it's known, instead of guessing with a fixed delay).
       final user = await FirebaseAuth.instance.authStateChanges().first
