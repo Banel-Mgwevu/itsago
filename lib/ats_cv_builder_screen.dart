@@ -1176,58 +1176,12 @@ Max 5 gaps. Return ONLY the JSON.''';
     _startGenerating();
   }
 
-  void _showContactDialog(String message, bool isEmail) {
-    final ctrl = TextEditingController();
-    showDialog(context: context, barrierDismissible: false,
-      builder: (dlg) => Dialog(backgroundColor: Colors.transparent,
-        child: Container(
-          decoration: BoxDecoration(color: Colors.white, border: Border.all(color: AppColors.ink, width: 2), boxShadow: const [AppShadows.hard4]),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(width: double.infinity, padding: const EdgeInsets.all(14), color: AppColors.red,
-              child: Row(children: [
-                const Icon(Icons.warning_rounded, color: Colors.white, size: 20),
-                const SizedBox(width: 10),
-                Text(isEmail ? 'EMAIL REQUIRED' : 'PHONE REQUIRED',
-                  style: AppText.title.copyWith(color: Colors.white)),
-              ])),
-            Padding(padding: const EdgeInsets.all(20),
-              child: Column(children: [
-                Text(message, style: AppText.body.copyWith(height: 1.5)),
-                const SizedBox(height: 16),
-                Container(
-                  decoration: BoxDecoration(border: Border.all(color: AppColors.ink, width: 2)),
-                  child: TextField(
-                    controller: ctrl,
-                    keyboardType: isEmail ? TextInputType.emailAddress : TextInputType.phone,
-                    style: TextStyle(fontSize: 13, color: AppColors.ink),
-                    decoration: InputDecoration(
-                      hintText: isEmail ? 'your@email.com' : '071 234 5678',
-                      hintStyle: TextStyle(color: AppColors.dim),
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.all(14),
-                      filled: true, fillColor: AppColors.white))),
-                const SizedBox(height: 16),
-                Row(children: [
-                  Expanded(child: GestureDetector(
-                    onTap: () => Navigator.pop(dlg),
-                    child: Container(height: 44,
-                      decoration: BoxDecoration(border: Border.all(color: AppColors.mist, width: 1.5)),
-                      child: Center(child: Text('GO BACK', style: AppText.label.copyWith(color: AppColors.dim)))))),
-                  const SizedBox(width: 12),
-                  Expanded(child: GestureDetector(
-                    onTap: () {
-                      final val = ctrl.text.trim();
-                      if (val.isEmpty) return;
-                      _extracted[isEmail ? 'email' : 'phone'] = val;
-                      Navigator.pop(dlg);
-                      _validateAndGenerate();
-                    },
-                    child: Container(height: 44,
-                      decoration: const BoxDecoration(color: AppColors.blue, border: AppBorders.ink2, boxShadow: [AppShadows.hard3]),
-                      child: Center(child: Text('ADD & CONTINUE', style: AppText.button))))),
-                ]),
-              ])),
-          ]))));
+  Future<void> _showContactDialog(String message, bool isEmail) async {
+    final val = await showDialog<String>(context: context, barrierDismissible: false,
+      builder: (_) => ContactDetailDialog(message: message, isEmail: isEmail));
+    if (val == null || !mounted) return;
+    _extracted[isEmail ? 'email' : 'phone'] = val;
+    _validateAndGenerate();
   }
 
   /// PDF/Word generation for the current CV and chosen design.
@@ -1905,4 +1859,84 @@ class _ATSPreviewPage extends StatelessWidget {
     Container(width: 3, height: 13, color: r), const SizedBox(width: 6),
     Text(t, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: b, letterSpacing: 1.5)),
   ]);
+}
+
+/// Asks for a missing email or phone number before generating a CV.
+/// Owns (and disposes) its text controller and validates inline.
+class ContactDetailDialog extends StatefulWidget {
+  const ContactDetailDialog({super.key, required this.message, required this.isEmail});
+  final String message;
+  final bool isEmail;
+
+  /// Null when valid, otherwise a short message to show under the field.
+  static String? validate(String value, {required bool isEmail}) {
+    final v = value.trim();
+    if (v.isEmpty) return isEmail ? 'Enter your email address' : 'Enter your phone number';
+    if (isEmail) {
+      return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]{2,}$').hasMatch(v)
+          ? null : 'That doesn\'t look like an email address';
+    }
+    final digits = v.replaceAll(RegExp(r'[^0-9]'), '');
+    final ok = RegExp(r'^\+?[0-9 ()\-]+$').hasMatch(v) && digits.length >= 9 && digits.length <= 15;
+    return ok ? null : 'Enter a phone number, e.g. 071 234 5678';
+  }
+
+  @override
+  State<ContactDetailDialog> createState() => _ContactDetailDialogState();
+}
+
+class _ContactDetailDialogState extends State<ContactDetailDialog> {
+  final _ctrl = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() { _ctrl.dispose(); super.dispose(); }
+
+  void _submit() {
+    final err = ContactDetailDialog.validate(_ctrl.text, isEmail: widget.isEmail);
+    if (err != null) { setState(() => _error = err); return; }
+    Navigator.pop(context, _ctrl.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isEmail = widget.isEmail;
+    return Dialog(backgroundColor: Colors.transparent,
+      child: SingleChildScrollView(child: Container(
+        decoration: BoxDecoration(color: Colors.white, border: Border.all(color: AppColors.ink, width: 2), boxShadow: const [AppShadows.hard4]),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: double.infinity, padding: const EdgeInsets.all(14), color: AppColors.red,
+            child: Row(children: [
+              const Icon(Icons.warning_rounded, color: Colors.white, size: 20),
+              const SizedBox(width: 10),
+              Flexible(child: Text(isEmail ? 'EMAIL REQUIRED' : 'PHONE REQUIRED',
+                style: AppText.title.copyWith(color: Colors.white))),
+            ])),
+          Padding(padding: const EdgeInsets.all(20),
+            child: Column(children: [
+              Text(widget.message, style: AppText.body.copyWith(height: 1.5)),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _ctrl,
+                autofocus: true,
+                keyboardType: isEmail ? TextInputType.emailAddress : TextInputType.phone,
+                autofillHints: [isEmail ? AutofillHints.email : AutofillHints.telephoneNumber],
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _submit(),
+                onChanged: (_) { if (_error != null) setState(() => _error = null); },
+                style: const TextStyle(fontSize: 13, color: AppColors.ink),
+                decoration: AppDecorations.inputDecoration(
+                  isEmail ? 'EMAIL' : 'PHONE',
+                  hint: isEmail ? 'your@email.com' : '071 234 5678').copyWith(errorText: _error)),
+              const SizedBox(height: 16),
+              Row(children: [
+                Expanded(child: AppWidgets.secondaryButton(
+                  label: 'GO BACK', height: 48, onTap: () => Navigator.pop(context))),
+                const SizedBox(width: 12),
+                Expanded(child: AppWidgets.primaryButton(
+                  label: 'ADD & CONTINUE', height: 48, color: AppColors.blue, onTap: _submit)),
+              ]),
+            ])),
+        ]))));
+  }
 }
