@@ -15,6 +15,8 @@ import 'about_screen.dart';
 import 'privacy_rights_screen.dart';
 import 'cv_builder_choice_screen.dart';
 import 'purchase_service.dart';
+import 'interviewer/character_picker_screen.dart';
+import 'interviewer/interviewer_characters.dart';
 
 const Color _ink   = Color(0xFF1A1C2A);
 const Color _red   = Color(0xFFCC3B30);
@@ -44,9 +46,15 @@ class _MainMenuScreenState extends State<MainMenuScreen>
       Tween<Offset>(begin: const Offset(0, 0.04), end: Offset.zero)
           .animate(CurvedAnimation(parent: _ac, curve: Interval(a, b, curve: Curves.easeOut)));
 
+  /// More than one interviewer installed: offer the picker.
+  bool _interviewerChoice = false;
+
   @override
   void initState() {
     super.initState();
+    InterviewerCharacters().hasChoice().then((v) {
+      if (mounted && v != _interviewerChoice) setState(() => _interviewerChoice = v);
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _showWelcomeIfFirst();
       _checkMaintenance();
@@ -579,6 +587,12 @@ class _MainMenuScreenState extends State<MainMenuScreen>
             if (mounted) _push(AiCoachScreen(cameras: widget.cameras));
           }),
         const SizedBox(height: 10),
+        if (_interviewerChoice) ...[
+          _dItem(icon: Icons.face_retouching_natural_rounded, title: 'INTERVIEWER',
+            sub: 'Choose who interviews you', accent: _amber,
+            onTap: () { Navigator.pop(context); _push(const CharacterPickerScreen()); }),
+          const SizedBox(height: 10),
+        ],
         _dItem(icon: Icons.workspace_premium_rounded, title: 'MANAGE SUBSCRIPTION',
           sub: 'View, change or cancel your plan', accent: _red,
           onTap: () { Navigator.pop(context); _openManageSubscription(); }),
