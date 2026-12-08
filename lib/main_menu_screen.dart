@@ -707,7 +707,7 @@ class _MainMenuScreenState extends State<MainMenuScreen>
         const SizedBox(width: 3),
         Container(width: 11, height: 11, color: _amber),
       ]),
-      Text('v1.0.1 - ITSAGO AI - ZA', style: TextStyle(
+      Text('ITSAGO AI - ZA', style: TextStyle(
         fontSize: 8.5, fontWeight: FontWeight.w700,
         color: _dim, letterSpacing: 1)),
     ]));
