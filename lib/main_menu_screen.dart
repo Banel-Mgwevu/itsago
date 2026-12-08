@@ -545,9 +545,9 @@ class _MainMenuScreenState extends State<MainMenuScreen>
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Could not open subscription settings - '
-            'find it under your phone\'s Play Store / App Store account menu.')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Could not open subscription settings - find it under '
+            '${Platform.isIOS ? 'Settings > your name > Subscriptions' : 'your Play Store account menu > Payments & subscriptions'}.')));
       }
     }
   }
