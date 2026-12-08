@@ -224,7 +224,7 @@ class PrivacyPolicyDetailScreen extends StatelessWidget {
                   '• Interview history and profile: kept while your account '
                   'is active, so you can track your progress.\n'
                   '• Deleting your account: you can delete your account and '
-                  'data at any time in Settings → My Data & Privacy. We '
+                  'data at any time in the menu → My Data & Privacy. We '
                   'delete it within 30 days of your request.\n'
                   '• On your phone: some information stays on your device, '
                   'such as coach chats and CV drafts, until you clear the '
