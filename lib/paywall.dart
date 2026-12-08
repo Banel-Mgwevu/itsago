@@ -386,11 +386,12 @@ class _PaywallDialogState extends State<_PaywallDialog>
                               child: Row(mainAxisSize: MainAxisSize.min, children: [
                                 _textLink(_restoring ? 'Checking...' : 'Restore purchase',
                                   (_busy || _restoring) ? null : _restore),
-                                // Apple doesn't allow unlocking with our own codes (3.1.1).
-                                if (!StoreConfig.isIOS) ...[
-                                  Container(width: 1, height: 14, color: AppColors.mist),
-                                  _textLink('Promo code', (_busy || _restoring) ? null : _openPromo),
-                                ],
+                                // iOS: only Apple's offer codes (our own codes would break
+                                // App Store rule 3.1.1). Android: ITSAGO promo codes.
+                                Container(width: 1, height: 14, color: AppColors.mist),
+                                StoreConfig.isIOS
+                                  ? _textLink('Offer code', (_busy || _restoring) ? null : _openOfferCode)
+                                  : _textLink('Promo code', (_busy || _restoring) ? null : _openPromo),
                                 Container(width: 1, height: 14, color: AppColors.mist),
                                 _textLink('Maybe later', () => _close(false)),
                               ])),
@@ -630,6 +631,18 @@ class _PaywallDialogState extends State<_PaywallDialog>
       builder: (_) => const PrivacyPolicyDetailScreen()));
 
   // ── Promo codes ──
+  /// iOS: Apple's redemption sheet. Success arrives through _onEvent.
+  Future<void> _openOfferCode() async {
+    final shown = await _svc.presentOfferCodeSheet();
+    if (!shown && mounted) {
+      setState(() {
+        _status = "Couldn't open the App Store code screen. You can also redeem "
+            'a code in the App Store app: tap your photo, then Redeem Gift Card or Code.';
+        _statusIsError = true;
+      });
+    }
+  }
+
   Future<void> _openPromo() async {
     final unlocked = await showDialog<bool>(
       context: context,
