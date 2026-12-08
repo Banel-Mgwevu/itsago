@@ -233,7 +233,7 @@ class _TermsScreenState extends State<TermsScreen>
     },
     {
       'title': 'DATA RETENTION & DELETION',
-      'body':  'CVs, interview sessions, and profile data are retained for as long as your account is active. You may delete your account and all associated data at any time via My Data & Privacy, or by emailing banele.mgwevu@itsago.app. Upon a deletion request, all personal data including CVs, sessions, and scores will be permanently removed within 30 days in compliance with POPIA.',
+      'body':  'CVs, interview sessions, and profile data are retained for as long as your account is active. You may delete your account and all associated data at any time via My Data & Privacy, or by emailing support@itsago.app. Upon a deletion request, all personal data including CVs, sessions, and scores will be permanently removed within 30 days in compliance with POPIA.',
       'color': AppColors.amber,
     },
     {
