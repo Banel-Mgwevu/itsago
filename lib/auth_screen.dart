@@ -329,7 +329,8 @@ class _AuthScreenState extends State<AuthScreen>
                         const TextSpan(text: 'I agree to ITSAGO accessing my camera, '
                           'microphone and profile answers for practice interviews and '
                           'personalisation, and to my interview answers, CV details and '
-                          'coach messages being sent to Google\'s Gemini AI to score, '
+                          'coach messages being sent to Google\'s Gemini AI, on servers '
+                          'that may be outside South Africa, to score, '
                           'improve and reply to them, as described in the '),
                         TextSpan(text: 'Privacy Policy',
                           style: const TextStyle(fontWeight: FontWeight.w800,
