@@ -197,8 +197,8 @@ class _TermsScreenState extends State<TermsScreen>
       'color': AppColors.amber,
     },
     {
-      'title': 'GOOGLE & MICROSOFT SIGN-IN',
-      'body':  'We use Google Sign-In or Microsoft Sign-In (your choice) for authentication via Firebase Auth. By signing in you authorise us to access your basic profile (name, email, profile photo) from your chosen provider to create and manage your ITSAGO account. You are responsible for maintaining the security of your account.',
+      'title': 'SIGN-IN (GOOGLE, MICROSOFT, APPLE)',
+      'body':  'We use Google, Microsoft or Apple Sign-In (your choice) for authentication via Firebase Auth. By signing in you authorise us to access your basic profile (name, email, profile photo) from your chosen provider to create and manage your ITSAGO account. You are responsible for maintaining the security of your account.',
       'color': AppColors.ink,
     },
     {
@@ -232,8 +232,12 @@ class _TermsScreenState extends State<TermsScreen>
       'color': AppColors.blue,
     },
     {
-      'title': 'DATA RETENTION & DELETION',
-      'body':  'CVs, interview sessions, and profile data are retained for as long as your account is active. You may delete your account and all associated data at any time via My Data & Privacy, or by emailing support@itsago.app. Upon a deletion request, all personal data including CVs, sessions, and scores will be permanently removed within 30 days in compliance with POPIA.',
+      'title': 'HOW LONG WE KEEP YOUR DATA',
+      'body':  '• CVs: CVs you upload or create, and their PDF and Word files, are deleted automatically 30 days after they\'re created.\n'
+               '• Interview history and profile: kept while your account is active, so you can track your progress.\n'
+               '• Deleting your account: you can delete your account and data at any time in Settings → My Data & Privacy. We delete it within 30 days of your request.\n'
+               '• On your phone: some information stays on your device, such as coach chats and CV drafts, until you clear the app\'s data or uninstall it.\n'
+               '• Purchase records: kept for as long as the law requires for financial and tax purposes.',
       'color': AppColors.amber,
     },
     {
