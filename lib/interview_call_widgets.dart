@@ -36,7 +36,7 @@ class InterviewCaptionBox extends StatelessWidget {
         excludeSemantics: true,
         child: Container(
           padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
-          decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(12)),
+          decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(AppRadius.md)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,

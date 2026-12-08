@@ -1034,7 +1034,7 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
         'cv_unlock', 'CV Upload Reset',
         channelDescription: 'Notifies when weekly CV uploads reset',
         importance: Importance.high, priority: Priority.high,
-        color: Color(0xFFE8A200));
+        color: AppColors.amber);
       const details = NotificationDetails(android: android);
       // Cancel any existing unlock notification
       await notif.cancel(999);

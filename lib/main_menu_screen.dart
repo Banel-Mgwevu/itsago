@@ -18,12 +18,13 @@ import 'purchase_service.dart';
 import 'interviewer/character_picker_screen.dart';
 import 'interviewer/interviewer_characters.dart';
 
-const Color _ink   = Color(0xFF1A1C2A);
-const Color _red   = Color(0xFFCC3B30);
-const Color _amber = Color(0xFFE8A200);
-const Color _blue  = Color(0xFF1F66B0);
-const Color _mist  = Color(0xFFE6DFD4);
-const Color _dim   = Color(0xFF7A7469);
+// Short aliases for the design-system colours used throughout this screen.
+const Color _ink   = AppColors.ink;
+const Color _red   = AppColors.red;
+const Color _amber = AppColors.amber;
+const Color _blue  = AppColors.blue;
+const Color _mist  = AppColors.mist;
+const Color _dim   = AppColors.dim;
 
 class MainMenuScreen extends StatefulWidget {
   final List<CameraDescription> cameras;
@@ -143,7 +144,7 @@ class _MainMenuScreenState extends State<MainMenuScreen>
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Container(
               width: double.infinity,
-              color: const Color(0xFF1C1C3A),
+              color: AppColors.navy,
               padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 20),
               child: Row(children: [
                 const Icon(Icons.celebration_rounded, color: Color(0xFFFFD700), size: 28),
@@ -168,7 +169,7 @@ class _MainMenuScreenState extends State<MainMenuScreen>
                   child: Container(
                     width: double.infinity, height: 46,
                     decoration: const BoxDecoration(
-                      color: Color(0xFF1C1C3A),
+                      color: AppColors.navy,
                       border: AppBorders.ink2,
                       boxShadow: [AppShadows.hard3]),
                     child: Center(child: Text('THANK YOU',

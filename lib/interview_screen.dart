@@ -96,7 +96,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
           SnackBar(
             content: Text(msg, style: const TextStyle(
               fontWeight: FontWeight.w700, color: Colors.white)),
-            backgroundColor: const Color(0xFF1A1C2A),
+            backgroundColor: AppColors.ink,
             behavior: SnackBarBehavior.floating,
             shape: const RoundedRectangleBorder(),
             duration: const Duration(seconds: 2)));
@@ -157,7 +157,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(msg, style: const TextStyle(
         fontWeight: FontWeight.w700, color: Colors.white)),
-      backgroundColor: const Color(0xFF1A1C2A),
+      backgroundColor: AppColors.ink,
       behavior: SnackBarBehavior.floating,
       duration: const Duration(seconds: 4)));
   }
@@ -183,7 +183,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
       content: Text('Video interviewer unavailable - continuing with voice.',
         style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white)),
-      backgroundColor: Color(0xFF1A1C2A),
+      backgroundColor: AppColors.ink,
       behavior: SnackBarBehavior.floating,
       duration: Duration(seconds: 3)));
   }
@@ -206,7 +206,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Video interviewer disconnected - continuing with voice.',
           style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white)),
-        backgroundColor: Color(0xFF1A1C2A),
+        backgroundColor: AppColors.ink,
         behavior: SnackBarBehavior.floating,
         duration: Duration(seconds: 3)));
     }
@@ -333,7 +333,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
     if (_animatedMode && c != null) {
       return ClipRRect(
         key: _animatedKey,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
         child: AnimatedInterviewerView(controller: c));
     }
     if (_avatar == null) return const ColoredBox(color: _callBg);
@@ -365,7 +365,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
       duration: const Duration(milliseconds: 200),
       width: width, height: height,
       decoration: BoxDecoration(
-        color: const Color(0xFF1A1C2A),
+        color: AppColors.ink,
         borderRadius: radius,
         border: Border.all(color: ring, width: talking || warn ? 3 : 2),
         boxShadow: const [AppShadows.hard3]),
@@ -391,12 +391,12 @@ class _InterviewScreenState extends State<InterviewScreen> {
 
   /// Waiting room - shown while the interviewer joins the call.
   Widget _waitingRoom() => Scaffold(
-    backgroundColor: const Color(0xFF0E0F16),
+    backgroundColor: AppColors.callBackground,
     body: Stack(children: [
       // Mounted (and painted) now so the video can start, but covered
       // until she's live.
       if (_avatar != null) Positioned.fill(child: _avatarVideo()),
-      const Positioned.fill(child: ColoredBox(color: Color(0xFF0E0F16))),
+      const Positioned.fill(child: ColoredBox(color: AppColors.callBackground)),
       SafeArea(child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(children: [
@@ -456,8 +456,8 @@ class _InterviewScreenState extends State<InterviewScreen> {
   // Call look: a video-call layout in ITSAGO's style - rounded tiles and
   // round controls like a meeting app, with the app's bold borders, hard
   // shadows and amber/blue/red accents.
-  static const Color _callBg   = Color(0xFF0E0F16);
-  static const Color _callTile = Color(0xFF1A1C2A);
+  static const Color _callBg   = AppColors.callBackground;
+  static const Color _callTile = AppColors.ink;
 
   DateTime? _callStartedAt;
 
@@ -527,7 +527,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
         Positioned.fill(child: IgnorePointer(child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(AppRadius.lg),
             border: Border.all(
               color: herTurn ? AppColors.amber : Colors.white.withValues(alpha: 0.12),
               width: herTurn ? 3 : 1.5))))),
@@ -542,7 +542,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
               color: Colors.black.withValues(alpha: 0.55),
-              borderRadius: BorderRadius.circular(8)),
+              borderRadius: BorderRadius.circular(AppRadius.sm)),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               Text(_interviewerName,
                 style: AppText.label.copyWith(color: Colors.white, fontSize: 11)),
@@ -565,7 +565,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: AppColors.ink.withValues(alpha: 0.92),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(AppRadius.md),
                 border: Border.all(color: AppColors.amber, width: 2)),
               child: Row(children: [
                 const Icon(Icons.tips_and_updates_rounded,
@@ -645,7 +645,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
         decoration: const BoxDecoration(
           color: _callTile,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl))),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(status,
             style: AppText.label.copyWith(
@@ -658,13 +658,13 @@ class _InterviewScreenState extends State<InterviewScreen> {
                 ? (_isSpeaking ? Icons.graphic_eq_rounded : Icons.mic_rounded)
                 : Icons.mic_none_rounded,
               bg: _isRecording && _isSpeaking ? AppColors.blue
-                : _isRecording ? Colors.white : const Color(0xFF2A2D3E),
+                : _isRecording ? Colors.white : AppColors.callSurface,
               fg: _isRecording && !_isSpeaking ? AppColors.ink : Colors.white,
               label: _isRecording ? 'Mic on' : 'Mic',
               onTap: null),
             _roundButton(
               icon: Icons.closed_caption_rounded,
-              bg: _captions ? AppColors.amber : const Color(0xFF2A2D3E),
+              bg: _captions ? AppColors.amber : AppColors.callSurface,
               fg: _captions ? AppColors.ink : Colors.white,
               label: 'Captions',
               toggled: _captions,
@@ -672,7 +672,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
             // Optional: finish now instead of waiting for the pause.
             _roundButton(
               icon: Icons.check_rounded,
-              bg: _isRecording ? Colors.white : const Color(0xFF2A2D3E),
+              bg: _isRecording ? Colors.white : AppColors.callSurface,
               fg: _isRecording ? AppColors.ink : Colors.white38,
               label: 'Done',
               onTap: _isRecording ? () => _mgr.stopRecording() : null),
