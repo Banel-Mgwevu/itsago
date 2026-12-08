@@ -14,6 +14,8 @@ class StoreConfig {
   /// "Google Play" or "the App Store" - used in paywall messages.
   static String get storeName => Platform.isIOS ? 'the App Store' : 'Google Play';
   static String get storeNameCaps => Platform.isIOS ? 'APP STORE' : 'GOOGLE PLAY';
+  /// "App Store" or "Google Play" - e.g. "Cancel any time in App Store subscriptions."
+  static String get storeBrand => Platform.isIOS ? 'App Store' : 'Google Play';
 
   /// Link used when people share a CV from the app.
   static String get shareLink => Platform.isIOS
