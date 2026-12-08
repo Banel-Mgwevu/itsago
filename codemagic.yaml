@@ -18,6 +18,35 @@ workflows:
         distribution_type: app_store
         bundle_identifier: com.itsago.interviewai
     scripts:
+      - name: Check the API key can see the app
+        script: |
+          # Runs first, so a key that can't see the app fails in about a
+          # minute instead of at upload time after the full build.
+          BUNDLE_ID=com.itsago.interviewai
+          EXPECTED_APPLE_ID=6818790329
+          for v in APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_KEY_IDENTIFIER APP_STORE_CONNECT_PRIVATE_KEY; do
+            if printenv "$v" >/dev/null; then echo "$v: set"; else echo "$v: NOT set for scripts"; fi
+          done
+          echo "Key in use: ${APP_STORE_CONNECT_KEY_IDENTIFIER:-unknown} (expected 8D78B55864)"
+          if ! app-store-connect apps list --bundle-id-identifier "$BUNDLE_ID" --strict-match-identifier --json \
+              > /tmp/asc_apps.json 2> /tmp/asc_apps.log; then
+            echo "App lookup failed:"
+            tail -n 20 /tmp/asc_apps.log
+            echo "ERROR: API key cannot see the app, check the ITSAGO ASC Key integration"
+            exit 1
+          fi
+          echo "App lookup result:"
+          head -n 60 /tmp/asc_apps.json
+          if ! grep -Eq "\"bundleId\": *\"$BUNDLE_ID\"" /tmp/asc_apps.json; then
+            echo "ERROR: API key cannot see the app, check the ITSAGO ASC Key integration"
+            echo "(no app with bundle ID $BUNDLE_ID in the results)"
+            exit 1
+          fi
+          if grep -q "\"$EXPECTED_APPLE_ID\"" /tmp/asc_apps.json; then
+            echo "OK: the key can see $BUNDLE_ID (Apple ID $EXPECTED_APPLE_ID)."
+          else
+            echo "WARNING: found $BUNDLE_ID, but not with the expected Apple ID $EXPECTED_APPLE_ID."
+          fi
       - name: Get Flutter packages
         script: flutter pub get
       - name: Install pods
