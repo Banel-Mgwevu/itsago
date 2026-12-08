@@ -11,7 +11,7 @@ import 'ats_scoring_service.dart';
 //  Data processing basis: Legitimate interest + explicit consent
 //  Purpose: ATS CV optimisation and retrieval by the data subject
 //  Retention: 30 days from creation (configurable)
-//  Third-party processors: Anthropic (Claude API) — transient only
+//  Third-party processors: Google (Gemini API, via our Cloud Functions) — transient only
 //  Subject rights: access, download, delete (see methods below)
 //  Responsible party: ITSAGO (Pty) Ltd
 // ─────────────────────────────────────────────────────────────
@@ -105,7 +105,7 @@ class CVStorageService {
           'processingPurpose':
               source == 'build' ? 'cv_builder' : 'ats_optimisation',
           'thirdPartyProcessors':
-              source == 'build' ? <String>[] : ['anthropic_claude_api'],
+              source == 'build' ? <String>[] : ['google_gemini_api'],
           'dataMinimised':    true,
           'designIndex':      designIndex,
           'cvName':           cvName,
