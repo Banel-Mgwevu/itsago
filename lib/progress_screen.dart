@@ -230,7 +230,7 @@ class _ProgressScreenState extends State<ProgressScreen> {
                 decoration: BoxDecoration(
                   color: isLast ? AppColors.blue
                     : e.value >= values[0] ? AppColors.amber
-                    : AppColors.dim.withOpacity(0.3),
+                    : AppColors.dim.withValues(alpha: 0.3),
                   border: Border.all(color: AppColors.ink, width: 1))),
             ])));
         }).toList()));

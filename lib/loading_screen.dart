@@ -1,13 +1,12 @@
+import 'app_log.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'question_service.dart';
 import 'package:camera/camera.dart';
-import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'dart:async';
 import 'dart:math';
 import 'app_theme.dart';
-import 'app_config.dart';
 import 'cloud_function_service.dart';
 import 'interview_screen.dart';
 
@@ -17,7 +16,6 @@ class LoadingScreen extends StatefulWidget {
   final String interviewStyle;
   final List<String> questionCategories;
   final String company;
-  final String apiKey;
 
   /// Optional role for the normal interview (from the setup screen).
   final String roleTitle;
@@ -29,7 +27,7 @@ class LoadingScreen extends StatefulWidget {
     super.key,
     this.interviewStyle = 'friendly',
     this.questionCategories = const ['behavioural','situational','values','strength'], required this.cameras, required this.jobDescription,
-    required this.company, required this.apiKey});
+    required this.company});
   @override
   State<LoadingScreen> createState() => _LoadingScreenState();
 }
@@ -66,16 +64,18 @@ class _LoadingScreenState extends State<LoadingScreen>
       ? 'PREPARING QUESTIONS...' : 'ANALYSING JOB DESCRIPTION...', 1, 600);
 
     try {
-      final questions = isGeneric
+      final questions = QuestionService.withOpener(isGeneric
         ? await _generateGeneric(widget.company, widget.questionCategories)
-        : await _generate(widget.jobDescription, widget.company, widget.apiKey);
+        : await _generate(widget.jobDescription, widget.company));
 
       await _set('QUESTIONS READY - STARTING...', 2, 800);
 
-      if (mounted) Navigator.of(context).pushReplacement(
+      if (mounted) {
+        Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (_) => InterviewScreen(interviewStyle: widget.interviewStyle,
           cameras: widget.cameras, questions: questions,
-          company: widget.company, apiKey: widget.apiKey)));
+          company: widget.company)));
+      }
     } catch (e) {
       _errorDialog(e.toString());
     }
@@ -128,8 +128,8 @@ class _LoadingScreenState extends State<LoadingScreen>
         }
     } catch (e) {
       if (kDebugMode) {
-        print('General question generation failed: $e');
-        print('Raw response was: $raw');
+        appLog('General question generation failed: $e');
+        appLog('Raw response was: $raw');
       }
     }
     return QuestionService.generate(
@@ -163,7 +163,7 @@ class _LoadingScreenState extends State<LoadingScreen>
   };
 
   Future<List<String>> _generate(
-      String jobDesc, String company, String apiKey) async {
+      String jobDesc, String company) async {
     String raw = '';
     try {
       final res = await CloudFunctionService.callClaude(
@@ -214,15 +214,17 @@ class _LoadingScreenState extends State<LoadingScreen>
         }
     } catch (e) {
       if (kDebugMode) {
-        print('Question generation failed: $e');
-        print('Raw response was: $raw');
+        appLog('Question generation failed: $e');
+        appLog('Raw response was: $raw');
       }
     }
     return _fallback(company);
   }
 
+
+
   List<String> _fallback(String company) => [
-    'Can you tell me a little about yourself?',
+    QuestionService.openingQuestion,
     'Why are you interested in working at $company?',
     'What would you say is your greatest strength?',
     'Tell me about a time you had to solve a difficult problem at work.',
@@ -266,7 +268,7 @@ class _LoadingScreenState extends State<LoadingScreen>
                           cameras: widget.cameras,
                           questions: _fallback(widget.company),
                           company: widget.company,
-                          apiKey: widget.apiKey)));
+                          )));
                     },
                     child: Container(height: 46,
                       decoration: const BoxDecoration(
@@ -289,12 +291,12 @@ class _LoadingScreenState extends State<LoadingScreen>
           child: Container(width: 130, height: 130,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: AppColors.amber.withOpacity(0.12),
+              color: AppColors.amber.withValues(alpha: 0.12),
               border: Border.all(
-                color: AppColors.amber.withOpacity(0.25), width: 1.5)))),
+                color: AppColors.amber.withValues(alpha: 0.25), width: 1.5)))),
         Positioned(bottom: 80, left: -20,
           child: Container(width: 60, height: 14,
-            color: AppColors.blue.withOpacity(0.15))),
+            color: AppColors.blue.withValues(alpha: 0.15))),
 
         Center(child: Padding(
           padding: const EdgeInsets.all(28),

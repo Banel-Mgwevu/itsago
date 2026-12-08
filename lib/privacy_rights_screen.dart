@@ -1,13 +1,11 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:interviewai/splash_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'purchase_service.dart';
 import 'app_theme.dart';
 import 'cv_storage_service.dart';
 
@@ -85,9 +83,11 @@ class _PrivacyRightsScreenState extends State<PrivacyRightsScreen> {
       await prefs.clear();
       try { await GoogleSignIn().signOut(); } catch (_) {}
       try { await FirebaseAuth.instance.signOut(); } catch (_) {}
-      if (mounted) Navigator.of(context).pushAndRemoveUntil(
+      if (mounted) {
+        Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const SplashScreen()),
         (r) => false);
+      }
     } on FirebaseFunctionsException catch (e) {
       // Show the real reason so problems can be fixed (e.g. not-found,
       // unauthenticated, internal) and record it in Crashlytics.
@@ -115,7 +115,7 @@ class _PrivacyRightsScreenState extends State<PrivacyRightsScreen> {
   @override
   Widget build(BuildContext context) {
     final uid = FirebaseAuth.instance.currentUser?.uid ?? 'Not signed in';
-    final shortUid = uid.length > 12 ? uid.substring(0, 12) + '...' : uid;
+    final shortUid = uid.length > 12 ? '${uid.substring(0, 12)}...' : uid;
     return Scaffold(
       backgroundColor: AppColors.cream,
       body: SafeArea(child: Column(children: [
@@ -150,7 +150,7 @@ class _PrivacyRightsScreenState extends State<PrivacyRightsScreen> {
                 ]),
                 const SizedBox(height: 10),
                 Text('Under POPIA, you have the right to access, correct, and delete your personal data at any time.',
-                  style: AppText.body.copyWith(color: Colors.white.withOpacity(0.85), height: 1.5, fontSize: 11)),
+                  style: AppText.body.copyWith(color: Colors.white.withValues(alpha: 0.85), height: 1.5, fontSize: 11)),
               ])),
             const SizedBox(height: 20),
             _sectionLabel('YOUR DATA'),
@@ -166,7 +166,7 @@ class _PrivacyRightsScreenState extends State<PrivacyRightsScreen> {
                   content: Text('User ID copied to clipboard'),
                   duration: Duration(seconds: 2)));
               },
-              child: _infoRow(Icons.fingerprint_rounded, 'User ID', shortUid + '  (tap to view, hold to copy)')),
+              child: _infoRow(Icons.fingerprint_rounded, 'User ID', '$shortUid  (tap to view, hold to copy)')),
             _infoRow(Icons.description_rounded,  'Saved CVs',      "$_cvCount CV${_cvCount == 1 ? '' : 's'} on our servers"),
             _infoRow(Icons.timer_rounded,         'Retention',      'Auto-deleted after 30 days'),
             _infoRow(Icons.storage_rounded,       'Data stored',    'Firebase (ZA region)'),
@@ -207,7 +207,7 @@ class _PrivacyRightsScreenState extends State<PrivacyRightsScreen> {
             _legalRow('Contact',            'support@itsago.co.za'),
             const SizedBox(height: 20),
             Container(width: double.infinity, padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: AppColors.amber.withOpacity(0.08), border: Border.all(color: AppColors.amber, width: 1.5)),
+              decoration: BoxDecoration(color: AppColors.amber.withValues(alpha: 0.08), border: Border.all(color: AppColors.amber, width: 1.5)),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Icon(Icons.info_outline_rounded, color: AppColors.amber, size: 16),
                 const SizedBox(width: 10),

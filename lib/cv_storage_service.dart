@@ -69,8 +69,8 @@ class CVStorageService {
   static Future<String?> saveCVRecord({
     required String       company,
     required String       jobTitle,
-    required ATSScore     beforeScore,
-    required ATSScore     afterScore,
+    required ATSScore?    beforeScore,
+    required ATSScore?    afterScore,
     required Uint8List?   originalPdfBytes,
     required Uint8List?   optimisedPdfBytes,
     required Uint8List?   optimisedDocxBytes,
@@ -79,6 +79,8 @@ class CVStorageService {
     String                cvHeadline  = '',
     List<String>          cvSkills    = const [],
     String                cvSummary   = '',
+    /// 'revamp' (uploaded + AI-optimised) or 'build' (made from scratch).
+    String                source      = 'revamp',
   }) async {
     final uid = _uid;
     if (uid == null) return null;
@@ -95,12 +97,15 @@ class CVStorageService {
           'timestamp':        FieldValue.serverTimestamp(),
           'retentionExpiry':  Timestamp.fromDate(
             DateTime.now().add(const Duration(days: _retentionDays))),
-          'beforeScore':      beforeScore.toJson(),
-          'afterScore':       afterScore.toJson(),
+          'beforeScore':      beforeScore?.toJson(),
+          'afterScore':       afterScore?.toJson(),
+          'source':           source,
           // POPIA metadata
           'dataSubjectUid':   uid,
-          'processingPurpose':'ats_optimisation',
-          'thirdPartyProcessors': ['anthropic_claude_api'],
+          'processingPurpose':
+              source == 'build' ? 'cv_builder' : 'ats_optimisation',
+          'thirdPartyProcessors':
+              source == 'build' ? <String>[] : ['anthropic_claude_api'],
           'dataMinimised':    true,
           'designIndex':      designIndex,
           'cvName':           cvName,
@@ -130,6 +135,34 @@ class CVStorageService {
       await Future.wait(uploads);
       return cvId;
     } catch (_) { return null; }
+  }
+
+  /// The person picked a different design for a CV that's already saved:
+  /// replace its PDF/Word files and design in place (no duplicate entry).
+  /// Returns false if the record no longer exists, so the caller can save
+  /// a fresh one instead.
+  static Future<bool> updateCVDesign(
+    String cvId, {
+    required int        designIndex,
+    required Uint8List  optimisedPdfBytes,
+    required Uint8List? optimisedDocxBytes,
+  }) async {
+    final uid = _uid;
+    if (uid == null) return false;
+    try {
+      final ref = _db.collection('users').doc(uid).collection('cvs').doc(cvId);
+      if (!(await ref.get()).exists) return false;
+      final base = 'users/$uid/cvs/$cvId';
+      await Future.wait([
+        _upload('$base/optimised.pdf', optimisedPdfBytes, 'application/pdf'),
+        if (optimisedDocxBytes != null)
+          _upload('$base/optimised.docx', optimisedDocxBytes,
+            'application/vnd.openxmlformats-officedocument'
+            '.wordprocessingml.document'),
+      ]);
+      await ref.update({'designIndex': designIndex});
+      return true;
+    } catch (_) { return false; }
   }
 
   static Future<void> _upload(
@@ -227,6 +260,8 @@ class CVRecord {
   final String    cvHeadline;
   final List<String> cvSkills;
   final String    cvSummary;
+  /// 'revamp' or 'build'. Older records have no field and were revamps.
+  final String    source;
 
   const CVRecord({
     required this.id,
@@ -241,6 +276,7 @@ class CVRecord {
     this.cvHeadline  = '',
     this.cvSkills    = const [],
     this.cvSummary   = '',
+    this.source      = 'revamp',
   });
 
   factory CVRecord.fromDoc(DocumentSnapshot doc) {
@@ -263,9 +299,15 @@ class CVRecord {
       cvHeadline:  d['cvHeadline']  as String? ?? '',
       cvSkills:    (d['cvSkills']   as List<dynamic>? ?? []).map((e) => e.toString()).toList(),
       cvSummary:   d['cvSummary']   as String? ?? '',
+      source:      d['source']      as String? ?? 'revamp',
     );
   }
 
   int get improvement => afterScore.score - beforeScore.score;
+
+  /// Built-from-scratch CVs (and revamps whose scoring failed) have no
+  /// before/after scores - the UI hides the comparison for them.
+  bool get hasScores => !beforeScore.failed && !afterScore.failed;
+  bool get isBuilt   => source == 'build';
 }
 

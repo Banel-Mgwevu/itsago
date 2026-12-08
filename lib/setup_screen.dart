@@ -1,8 +1,7 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import 'app_theme.dart';
 import 'loading_screen.dart';
-import 'app_config.dart';
 import 'paywall.dart';
 import 'analytics_service.dart';
 
@@ -23,7 +22,7 @@ class _SetupScreenState extends State<SetupScreen>
   bool _showRole = false;
   final _roleCtrl = TextEditingController();
   final _roleNotesCtrl = TextEditingController();
-  List<String> _selectedCategories = ['behavioural','situational','values','strength'];
+  final List<String> _selectedCategories = ['behavioural','situational','values','strength'];
 
   late final AnimationController _entryCtrl = AnimationController(
     vsync: this, duration: const Duration(milliseconds: 650))..forward();
@@ -69,7 +68,7 @@ class _SetupScreenState extends State<SetupScreen>
         company:            _companyCtrl.text.trim(),
         roleTitle:          _showRole ? _roleCtrl.text.trim() : '',
         roleNotes:          _showRole ? _roleNotesCtrl.text.trim() : '',
-        apiKey:             AppConfig.geminiApiKey),
+        ),
       transitionsBuilder: (_, a, __, child) => SlideTransition(
         position: Tween<Offset>(begin: const Offset(1, 0), end: Offset.zero)
             .animate(CurvedAnimation(parent: a, curve: Curves.easeOut)),

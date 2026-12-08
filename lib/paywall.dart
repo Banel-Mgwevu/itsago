@@ -20,7 +20,7 @@ enum PaywallFeature { interview, jobInterview, cvDownload, aiCoach, general }
 ///   if (!await Paywall.ensureAccess(context, PaywallFeature.aiCoach)) return;
 ///
 /// Returns true straight away if the person already has access. Otherwise
-/// shows the premium modal, whose button opens the Google Play payment
+/// shows the premium modal, whose button opens the store payment
 /// sheet directly, and returns true only if they subscribed (or restored).
 class Paywall {
   Paywall._();
@@ -47,7 +47,7 @@ class Paywall {
         context: context,
         barrierDismissible: true,
         barrierLabel: 'Close premium',
-        barrierColor: AppColors.ink.withOpacity(0.72),
+        barrierColor: AppColors.ink.withValues(alpha: 0.72),
         transitionDuration: const Duration(milliseconds: 360),
         pageBuilder: (_, __, ___) => _PaywallDialog(feature: feature),
         transitionBuilder: (_, anim, __, child) {
@@ -146,7 +146,8 @@ class _PaywallDialogState extends State<_PaywallDialog>
   ProductDetails? _product;        // monthly
   ProductDetails? _annualProduct;  // annual (null until live in Play)
   bool _annual = false;            // selected plan
-  bool _busy = false;       // Google Play sheet is open
+  bool _loading = true;     // asking the store for prices
+  bool _busy = false;       // store payment sheet is open
   bool _restoring = false;
   bool _pressed = false;
   bool _closed = false;
@@ -185,37 +186,54 @@ class _PaywallDialogState extends State<_PaywallDialog>
     super.dispose();
   }
 
+  /// Prices come only from the store. If it doesn't answer, the paywall
+  /// shows a retry state instead of a made-up price (App Review flags a
+  /// price that then fails to open the payment sheet).
   Future<void> _loadProduct() async {
+    if (!_loading) setState(() { _loading = true; _status = null; });
     try {
       await _svc.ensureReady();
-      if (mounted) {
-        setState(() {
-          _product = _svc.monthlyProduct;
-          _annualProduct = _svc.annualProduct;
-        });
-      }
     } catch (_) {
-      // Prices fall back to R80 / R828; the button retries when tapped.
+      // Handled below: no product means the retry state.
     }
+    if (!mounted || _closed) return;
+    setState(() {
+      _loading = false;
+      _product = _svc.monthlyProduct;
+      _annualProduct = _svc.annualProduct;
+      if (_product == null) {
+        _annual = false;
+        _status = "Couldn't load prices from ${StoreConfig.storeName}. "
+            'Check your data or Wi-Fi and tap Try again.';
+        _statusIsError = true;
+      }
+    });
   }
 
-  // ── Price text (live from Google Play, R80 fallback) ──
-  static String _money(ProductDetails? p, double fallback, {double divideBy = 1}) {
-    final has = p != null && p.rawPrice > 0;
-    final raw = has ? p.rawPrice / divideBy : fallback;
-    final symbol = (has && p.currencySymbol.isNotEmpty) ? p.currencySymbol : 'R';
+  bool get _ready => _product != null;
+
+  // ── Price text (always from the store) ──
+  static String _money(ProductDetails p, {double divideBy = 1}) {
+    // The store's own formatted price is exact, so use it as is.
+    if (divideBy == 1 || p.rawPrice <= 0) return p.price;
+    final raw = p.rawPrice / divideBy;
     final amount = raw == raw.roundToDouble() ? raw.toInt().toString() : raw.toStringAsFixed(2);
-    return '$symbol$amount';
+    return '${p.currencySymbol}$amount';
   }
 
-  String get _price          => _money(_product, 80);                      // R80
-  String get _annualTotal    => _money(_annualProduct, 828);               // R828
-  String get _annualPerMonth => _money(_annualProduct, 69, divideBy: 12);  // R69
-  String get _stampPrice     => _annual ? _annualPerMonth : _price;
+  // Only read these while _ready (monthly) / _annualProduct != null (annual).
+  String get _price          => _money(_product!);
+  String get _annualTotal    => _money(_annualProduct!);
+  String get _annualPerMonth => _money(_annualProduct!, divideBy: 12);
+  String get _stampPrice {
+    if (!_ready) return _loading ? '...' : '–';
+    return (_annual && _annualProduct != null) ? _annualPerMonth : _price;
+  }
 
   int get _savePercent {
-    final m = (_product?.rawPrice ?? 0) > 0 ? _product!.rawPrice : 80.0;
-    final a = (_annualProduct?.rawPrice ?? 0) > 0 ? _annualProduct!.rawPrice : 828.0;
+    final m = _product?.rawPrice ?? 0;
+    final a = _annualProduct?.rawPrice ?? 0;
+    if (m <= 0 || a <= 0) return 0;
     return ((1 - (a / 12) / m) * 100).round();
   }
 
@@ -250,7 +268,7 @@ class _PaywallDialogState extends State<_PaywallDialog>
       case SubscriptionEventType.pending:
         setState(() {
           _busy = false;
-          _status = 'Payment is pending. Premium switches on as soon as Google Play confirms it.';
+          _status = 'Payment is pending. Premium switches on as soon as ${StoreConfig.storeName} confirms it.';
           _statusIsError = false;
         });
         break;
@@ -312,7 +330,9 @@ class _PaywallDialogState extends State<_PaywallDialog>
       }
       if (mounted) {
         setState(() {
-          _status = 'No active subscription on this Google account. Signed in with a different one?';
+          _status = StoreConfig.isIOS
+              ? 'No active subscription on this Apple ID. Signed in with a different one?'
+              : 'No active subscription on this Google account. Signed in with a different one?';
           _statusIsError = true;
         });
       }
@@ -349,7 +369,7 @@ class _PaywallDialogState extends State<_PaywallDialog>
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             _ticket(),
-                            if (_annualProduct != null) ...[
+                            if (_ready && _annualProduct != null) ...[
                               const SizedBox(height: 18),
                               _planToggle(),
                             ],
@@ -484,7 +504,7 @@ class _PaywallDialogState extends State<_PaywallDialog>
               Positioned.fill(child: Container(
                 margin: const EdgeInsets.all(5),
                 decoration: BoxDecoration(
-                  border: Border.all(color: AppColors.ink.withOpacity(0.35), width: 1.5)))),
+                  border: Border.all(color: AppColors.ink.withValues(alpha: 0.35), width: 1.5)))),
               Center(child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -616,43 +636,57 @@ class _PaywallDialogState extends State<_PaywallDialog>
   }
 
   Widget _cta() {
-    final disabled = _busy || _restoring;
+    // No price from the store yet: loading spinner, or Try again.
+    final showSpinner = _busy || _loading;
+    final disabled = _busy || _restoring || _loading;
+    final String label;
+    final String spoken;
+    if (_loading) {
+      label = 'LOADING PRICES';
+      spoken = 'Loading prices';
+    } else if (!_ready) {
+      label = 'TRY AGAIN';
+      spoken = 'Try loading prices again';
+    } else if (_annual && _annualProduct != null) {
+      label = 'SUBSCRIBE FOR $_annualTotal/YEAR';
+      spoken = 'Subscribe for $_annualTotal per year';
+    } else {
+      label = 'SUBSCRIBE FOR $_price/MONTH';
+      spoken = 'Subscribe for $_price per month';
+    }
     return Semantics(
       button: true,
-      label: _annual
-          ? 'Subscribe for $_annualTotal per year'
-          : 'Subscribe for $_price per month',
+      label: spoken,
       child: GestureDetector(
         onTapDown: disabled ? null : (_) => setState(() => _pressed = true),
         onTapUp: disabled ? null : (_) => setState(() => _pressed = false),
         onTapCancel: () { if (_pressed) setState(() => _pressed = false); },
-        onTap: disabled ? null : _subscribe,
+        onTap: disabled ? null : (_ready ? _subscribe : _loadProduct),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 90),
           height: 58,
           transform: Matrix4.translationValues(_pressed ? 3 : 0, _pressed ? 3 : 0, 0),
           decoration: BoxDecoration(
-            color: disabled && !_busy ? AppColors.dim : AppColors.red,
+            color: disabled && !showSpinner ? AppColors.dim : AppColors.red,
             border: AppBorders.ink2,
             boxShadow: _pressed ? const <BoxShadow>[] : const [AppShadows.hard4]),
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Center(
             child: FittedBox(
             fit: BoxFit.scaleDown,
-            child: _busy
+            child: showSpinner
               ? Row(mainAxisSize: MainAxisSize.min, children: [
                   const SizedBox(width: 18, height: 18,
                     child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white)),
                   const SizedBox(width: 12),
-                  Text('OPENING ${StoreConfig.storeNameCaps}', style: AppText.button),
+                  Text(_busy ? 'OPENING ${StoreConfig.storeNameCaps}' : label,
+                    style: AppText.button),
                 ])
               : Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.lock_open_rounded, color: Colors.white, size: 19),
+                  Icon(_ready ? Icons.lock_open_rounded : Icons.refresh_rounded,
+                    color: Colors.white, size: 19),
                   const SizedBox(width: 10),
-                  Text(_annual
-                      ? 'SUBSCRIBE FOR $_annualTotal/YEAR'
-                      : 'SUBSCRIBE FOR $_price/MONTH',
-                    style: AppText.button.copyWith(fontSize: 14)),
+                  Text(label, style: AppText.button.copyWith(fontSize: 14)),
                 ]),
           )),
         ),

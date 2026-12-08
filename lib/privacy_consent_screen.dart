@@ -100,7 +100,7 @@ class _PrivacyConsentScreenState extends State<PrivacyConsentScreen>
     padding: const EdgeInsets.only(bottom: 14),
     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Container(width: 32, height: 32,
-        decoration: BoxDecoration(color: accent.withOpacity(0.1),
+        decoration: BoxDecoration(color: accent.withValues(alpha: 0.1),
           border: Border.all(color: accent, width: 1)),
         child: Icon(icon, color: accent, size: 16)),
       const SizedBox(width: 12),

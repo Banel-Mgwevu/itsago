@@ -268,7 +268,7 @@ class _TermsScreenState extends State<TermsScreen>
     },
     {
       'title': 'SUBSCRIPTIONS & PAYMENTS',
-      'body':  '[TO CONFIRM WITH LEGAL/BILLING BEFORE PUBLISHING] Certain features (including video mock interviews) require an active paid subscription. Subscriptions are billed [monthly, at R__/month] via [Google Play / Apple App Store]. You may cancel at any time; cancellation takes effect at the end of the current billing period, and no partial refunds are given for unused time within a period, except where required by law. Some features (such as Premium CV Templates) are available as a one-time purchase that does not expire. Prices may change with reasonable prior notice.',
+      'body':  '[TO CONFIRM WITH LEGAL/BILLING BEFORE PUBLISHING] Certain features (including video mock interviews) require an active paid subscription. Subscriptions are billed monthly or yearly, at the price shown in the app before you subscribe, through the App Store or Google Play depending on your device, and renew automatically until cancelled. You may cancel at any time in your App Store or Google Play account settings; cancellation takes effect at the end of the current billing period, and no partial refunds are given for unused time within a period, except where required by law. Prices may change with reasonable prior notice.',
       'color': AppColors.red,
     },
     {

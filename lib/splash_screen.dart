@@ -70,12 +70,18 @@ class _SplashScreenState extends State<SplashScreen>
 
   Future<void> _navigate() async {
     try {
+      // Background startup (subscriptions, notifications, remote config)
+      // has been running during the animation - make sure it's finished.
+      await AppStartup.ready.timeout(
+          const Duration(seconds: 8), onTimeout: () {});
       final cameras = await availableCameras();
       if (!mounted) return;
       await NotificationService().checkAndRequestPermissions();
-      // Wait for Firebase Auth to restore persisted session
-      await Future.delayed(const Duration(milliseconds: 500));
-      final user = FirebaseAuth.instance.currentUser;
+      // Wait for Firebase Auth to restore the saved session (fires as soon
+      // as it's known, instead of guessing with a fixed delay).
+      final user = await FirebaseAuth.instance.authStateChanges().first
+          .timeout(const Duration(seconds: 3),
+              onTimeout: () => FirebaseAuth.instance.currentUser);
       if (!mounted) return;
       Navigator.of(context).pushReplacement(PageRouteBuilder(
         pageBuilder: (_, __, ___) => user != null
@@ -85,11 +91,13 @@ class _SplashScreenState extends State<SplashScreen>
             FadeTransition(opacity: a, child: child),
         transitionDuration: const Duration(milliseconds: 600)));
     } catch (e) {
-      if (mounted) Navigator.of(context).pushReplacement(PageRouteBuilder(
+      if (mounted) {
+        Navigator.of(context).pushReplacement(PageRouteBuilder(
         pageBuilder: (_, __, ___) => ErrorApp(message: 'Init failed: $e'),
         transitionsBuilder: (_, a, __, child) =>
             FadeTransition(opacity: a, child: child),
         transitionDuration: const Duration(milliseconds: 400)));
+      }
     }
   }
 
@@ -120,15 +128,15 @@ class _SplashScreenState extends State<SplashScreen>
               child: Container(width: 130, height: 130,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: AppColors.amber.withOpacity(0.18),
+                  color: AppColors.amber.withValues(alpha: 0.18),
                   border: Border.all(
-                    color: AppColors.amber.withOpacity(0.35), width: 1.5))))),
+                    color: AppColors.amber.withValues(alpha: 0.35), width: 1.5))))),
           // Blue rectangle Ã¢â‚¬â€ mid left
           Positioned(top: 220, left: -24,
             child: Opacity(opacity: _geoAnim.value,
               child: Container(
                 width: 56, height: 14,
-                color: AppColors.blue.withOpacity(0.25)))),
+                color: AppColors.blue.withValues(alpha: 0.25)))),
           // Ink small square
           Positioned(top: 290, left: 56,
             child: Transform.scale(scale: _geoAnim.value,

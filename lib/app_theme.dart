@@ -32,10 +32,10 @@ class AppColors {
   static const Color action      = blue;
 
   // ── Overlay helpers ───────────────────────────────────────
-  static Color inkAt(double opacity)   => ink.withOpacity(opacity);
-  static Color amberAt(double opacity) => amber.withOpacity(opacity);
-  static Color redAt(double opacity)   => red.withOpacity(opacity);
-  static Color blueAt(double opacity)  => blue.withOpacity(opacity);
+  static Color inkAt(double opacity)   => ink.withValues(alpha: opacity);
+  static Color amberAt(double opacity) => amber.withValues(alpha: opacity);
+  static Color redAt(double opacity)   => red.withValues(alpha: opacity);
+  static Color blueAt(double opacity)  => blue.withValues(alpha: opacity);
 }
 
 // ── Shadow constants ──────────────────────────────────────────
@@ -357,7 +357,6 @@ class AppTheme {
       primary:   AppColors.blue,
       secondary: AppColors.red,
       surface:   AppColors.white,
-      background: AppColors.cream,
       error:     AppColors.red,
     ),
     appBarTheme: const AppBarTheme(
@@ -419,8 +418,8 @@ class AppTheme {
       linearTrackColor: AppColors.mist,
     ),
     checkboxTheme: CheckboxThemeData(
-      fillColor: MaterialStateProperty.resolveWith((s) =>
-        s.contains(MaterialState.selected) ? AppColors.blue : AppColors.white),
+      fillColor: WidgetStateProperty.resolveWith((s) =>
+        s.contains(WidgetState.selected) ? AppColors.blue : AppColors.white),
       side: const BorderSide(color: AppColors.ink, width: 2),
       shape: const RoundedRectangleBorder(),
     ),

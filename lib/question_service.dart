@@ -2,6 +2,13 @@
 
 class QuestionService {
 
+  /// Every interview opens with this question, whatever else is asked.
+  static const openingQuestion = 'Tell us about yourself, please.';
+
+  /// Replaces Q1 with [openingQuestion], keeping the number of questions.
+  static List<String> withOpener(List<String> qs) =>
+      [openingQuestion, ...qs.skip(1)];
+
   static const _behavioural = [
     'Tell me about a time you had to meet a tight deadline. How did you handle it?',
     'Describe a situation where you had to work with a difficult colleague. What did you do?',

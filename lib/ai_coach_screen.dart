@@ -1,16 +1,12 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
-import 'package:http/http.dart' as http;
-import 'package:google_generative_ai/google_generative_ai.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:interviewai/cloud_function_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'app_theme.dart';
-import 'app_config.dart';
 import 'calendar_service.dart';
 import 'progress_service.dart';
-import 'purchase_service.dart';
 import 'access_service.dart';
 import 'paywall.dart';
 import 'analytics_service.dart';
@@ -41,7 +37,6 @@ class _AiCoachScreenState extends State<AiCoachScreen>
   Map<String, dynamic>?   _progressStats;
   String                  _userName = '';
 
-  static const _kModel = 'claude-haiku-4-5-20251001';
 
   @override
   void initState() {
@@ -183,10 +178,10 @@ class _AiCoachScreenState extends State<AiCoachScreen>
         '$total session${total == 1 ? "" : "s"}, '
         'average confidence $avgConf%.\n\n'
         '${avgConf < 60
-          ? "There is room to build that confidence. Let\'s work on it together."
+          ? "There is room to build that confidence. Let's work on it together."
           : avgConf < 75
-          ? "Good progress. Let\'s push further."
-          : "Strong numbers. Let\'s keep the momentum going."}\n\n'
+          ? "Good progress. Let's push further."
+          : "Strong numbers. Let's keep the momentum going."}\n\n'
         'What would you like to work on?';
     } else {
       greeting =
@@ -331,17 +326,21 @@ class _AiCoachScreenState extends State<AiCoachScreen>
         if (unlocked) _unlimited = true;
         return;
       }
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _messages.add(_Msg(role: 'assistant', isError: true,
           text: 'Sorry - connection issue. Please try again.'));
         _thinking = false;
       });
+      }
     } catch (_) {
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _messages.add(_Msg(role: 'assistant', isError: true,
           text: 'Sorry - connection issue. Please try again.'));
         _thinking = false;
       });
+      }
     }
     _scrollDown();
   }
@@ -355,9 +354,11 @@ class _AiCoachScreenState extends State<AiCoachScreen>
   }
 
   void _scrollDown() => Future.delayed(const Duration(milliseconds: 120), () {
-    if (_scrollCtrl.hasClients) _scrollCtrl.animateTo(
+    if (_scrollCtrl.hasClients) {
+      _scrollCtrl.animateTo(
       _scrollCtrl.position.maxScrollExtent,
       duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+    }
   });
 
   // - Context-aware quick prompts -
@@ -431,7 +432,7 @@ class _AiCoachScreenState extends State<AiCoachScreen>
         // Context loading
         if (_loadingCtx)
           Container(
-            color: AppColors.blue.withOpacity(0.06),
+            color: AppColors.blue.withValues(alpha: 0.06),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             child: Row(children: [
               const SizedBox(width: 12, height: 12,
@@ -457,9 +458,9 @@ class _AiCoachScreenState extends State<AiCoachScreen>
                 margin: const EdgeInsets.only(right: 8),
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 decoration: BoxDecoration(
-                  color: (p['color'] as Color).withOpacity(0.08),
+                  color: (p['color'] as Color).withValues(alpha: 0.08),
                   border: Border.all(
-                    color: (p['color'] as Color).withOpacity(0.3), width: 1.5)),
+                    color: (p['color'] as Color).withValues(alpha: 0.3), width: 1.5)),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(p['icon'] as IconData,
                     size: 12, color: p['color'] as Color),
@@ -572,7 +573,7 @@ class _AiCoachScreenState extends State<AiCoachScreen>
     final avg   = (_progressStats!['avgConf'] as double).round();
     final best  = (_progressStats!['best']    as double).round();
     return Container(
-      color: AppColors.ink.withOpacity(0.03),
+      color: AppColors.ink.withValues(alpha: 0.03),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
       child: Row(children: [
         const Icon(Icons.insights_rounded, size: 11, color: AppColors.dim),

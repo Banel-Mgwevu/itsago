@@ -1,4 +1,4 @@
-﻿import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -7,14 +7,12 @@ import 'app_theme.dart';
 import 'remote_config_service.dart';
 import 'package:flutter/services.dart';
 import 'package:camera/camera.dart';
-import 'main.dart';
 import 'progress_screen.dart';
 import 'cv_library_screen.dart';
 import 'setup_screen.dart';
 import 'ai_coach_screen.dart';
 import 'about_screen.dart';
 import 'privacy_rights_screen.dart';
-import 'ats_cv_builder_screen.dart';
 import 'cv_builder_choice_screen.dart';
 import 'purchase_service.dart';
 
@@ -22,7 +20,6 @@ const Color _ink   = Color(0xFF1A1C2A);
 const Color _red   = Color(0xFFCC3B30);
 const Color _amber = Color(0xFFE8A200);
 const Color _blue  = Color(0xFF1F66B0);
-const Color _cream = Color(0xFFEDE8DC);
 const Color _mist  = Color(0xFFE6DFD4);
 const Color _dim   = Color(0xFF7A7469);
 
@@ -258,7 +255,7 @@ class _MainMenuScreenState extends State<MainMenuScreen>
   Widget build(BuildContext context) {
     return PopScope(
       canPop: false,
-      onPopInvoked: (d) { if (!d) _exitDialog(); },
+      onPopInvokedWithResult: (d, _) { if (!d) _exitDialog(); },
       child: Scaffold(
         backgroundColor: AppColors.cream,
         drawer: _drawer(),
@@ -317,7 +314,7 @@ class _MainMenuScreenState extends State<MainMenuScreen>
         Positioned(top: -45, right: -35,
           child: Container(width: 150, height: 150,
             decoration: BoxDecoration(shape: BoxShape.circle,
-              color: _amber.withOpacity(0.92),
+              color: _amber.withValues(alpha: 0.92),
               border: Border.all(color: _ink, width: 2)))),
         // Smaller red circle
         Positioned(top: 8, right: 18,
@@ -345,7 +342,7 @@ class _MainMenuScreenState extends State<MainMenuScreen>
                 color: _ink, letterSpacing: 2))),
             const SizedBox(width: 8),
             Expanded(child: Container(height: 1.5,
-              color: Colors.white.withOpacity(0.2))),
+              color: Colors.white.withValues(alpha: 0.2))),
           ])),
         // Menu button
         Positioned(top: 10, left: 14,
@@ -370,11 +367,11 @@ class _MainMenuScreenState extends State<MainMenuScreen>
             Row(children: [
               Container(
                 decoration: BoxDecoration(
-                  border: Border.all(color: Colors.white.withOpacity(0.5), width: 1.5)),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.5), width: 1.5)),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 child: Text('YOUR CAREER STARTS HERE', style: TextStyle(
                   fontSize: 8, fontWeight: FontWeight.w700,
-                  color: Colors.white.withOpacity(0.7), letterSpacing: 2))),
+                  color: Colors.white.withValues(alpha: 0.7), letterSpacing: 2))),
               const SizedBox(width: 8),
               Container(
                 decoration: BoxDecoration(
@@ -439,18 +436,18 @@ class _MainMenuScreenState extends State<MainMenuScreen>
               Positioned(top: 0, right: 0,
                 child: Container(width: 22, height: 22,
                   color: isAmber
-                    ? Colors.black.withOpacity(0.09)
-                    : Colors.white.withOpacity(0.12))),
+                    ? Colors.black.withValues(alpha: 0.09)
+                    : Colors.white.withValues(alpha: 0.12))),
               Positioned(bottom: 8, left: 8,
                 child: Container(width: 8, height: 8,
                   decoration: BoxDecoration(shape: BoxShape.circle,
                     color: isAmber
-                      ? Colors.black.withOpacity(0.15)
-                      : Colors.white.withOpacity(0.25)))),
+                      ? Colors.black.withValues(alpha: 0.15)
+                      : Colors.white.withValues(alpha: 0.25)))),
               Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                 Icon(icon, size: 28, color: iconFg),
                 const SizedBox(height: 4),
-                Container(width: 22, height: 2, color: iconFg.withOpacity(0.4)),
+                Container(width: 22, height: 2, color: iconFg.withValues(alpha: 0.4)),
               ])),
               if (badge != null)
                 Positioned(top: 0, left: 0,
@@ -691,159 +688,8 @@ class _MainMenuScreenState extends State<MainMenuScreen>
         color: _dim, letterSpacing: 1)),
     ]));
 
-  void _videoInfoModal() {
-    showDialog(context: context, barrierDismissible: true,
-      builder: (dlg) => Dialog(
-        backgroundColor: Colors.transparent,
-        insetPadding: const EdgeInsets.all(16),
-        child: Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            border: Border.all(color: _ink, width: 2),
-            boxShadow: [BoxShadow(color: _ink, offset: const Offset(6,6), blurRadius: 0)]),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-
-            // Header
-            Container(
-              width: double.infinity,
-              color: _ink,
-              child: Column(children: [
-                Container(height: 4, color: _red),
-                Padding(padding: const EdgeInsets.all(16),
-                  child: Row(children: [
-                    Container(width: 48, height: 48,
-                      decoration: BoxDecoration(
-                        color: _red,
-                        border: Border.all(color: Colors.white, width: 2),
-                        boxShadow: [BoxShadow(color: _red.withOpacity(0.4), offset: const Offset(3,3))]),
-                      child: const Icon(Icons.video_camera_front_rounded,
-                        color: Colors.white, size: 24)),
-                    const SizedBox(width: 14),
-                    Expanded(child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('VIDEO INTERVIEW', style: TextStyle(
-                        fontSize: 17, fontWeight: FontWeight.w900,
-                        color: Colors.white, letterSpacing: 1.5)),
-                      Text('PRACTICE MODE', style: TextStyle(
-                        fontSize: 10, fontWeight: FontWeight.w700,
-                        color: _amber, letterSpacing: 2)),
-                    ])),
-                  ])),
-              ])),
-
-            // What is it
-            Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-
-                Text('WHAT IS THIS?', style: TextStyle(
-                  fontSize: 10, fontWeight: FontWeight.w900,
-                  color: _dim, letterSpacing: 2)),
-                const SizedBox(height: 8),
-                Text('Practise with Lizzy, your AI interviewer. She asks you real questions out loud while the app tracks your confidence and body language, so you are ready when it counts.',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
-                    color: _ink, height: 1.5)),
 
 
-
-                const SizedBox(height: 16),
-                Text('HOW IT WORKS', style: TextStyle(
-                  fontSize: 10, fontWeight: FontWeight.w900,
-                  color: _dim, letterSpacing: 2)),
-                const SizedBox(height: 10),
-
-                _step('1', 'TELL US WHERE YOU ARE APPLYING', 'Enter the company name and paste the job description for questions tailored just for you.', _blue),
-                const SizedBox(height: 8),
-                _step('2', 'LIZZY INTERVIEWS YOU', '5 questions, one at a time. Lizzy speaks each one aloud, answer naturally, just like the real thing.', _amber),
-                const SizedBox(height: 8),
-                _step('3', 'ANSWER WITH CONFIDENCE', '20 seconds per answer. Speak naturally, we analyse your words, tone and body language in real time.', _red),
-                const SizedBox(height: 8),
-                _step('4', 'SEE HOW YOU DID', 'Get your confidence score, personalised tips, and see exactly how to improve before the real interview.', _ink),
-
-                const SizedBox(height: 16),
-
-                // Stats strip
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  color: const Color(0xFFEDE8DC),
-                  child: Row(children: [
-                    _stat('8', 'QUESTIONS', _blue),
-                    Container(width: 1, height: 32, color: _mist),
-                    _stat('30s', 'PER ANSWER', _red),
-                    Container(width: 1, height: 32, color: _mist),
-                    _stat('AI', 'SCORING', _amber),
-                    Container(width: 1, height: 32, color: _mist),
-                    _stat('LIVE', 'FEEDBACK', _ink),
-                  ])),
-
-                const SizedBox(height: 16),
-              ])),
-
-            // Actions
-            Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              child: Row(children: [
-                Expanded(child: GestureDetector(
-                  onTap: () => Navigator.pop(dlg),
-                  child: Container(
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      border: Border.all(color: _mist, width: 1.5)),
-                    child: Center(child: Text('MAYBE LATER',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
-                        color: _dim, letterSpacing: 1)))))),
-                const SizedBox(width: 12),
-                Expanded(flex: 2, child: GestureDetector(
-                  onTap: () {
-                    Navigator.pop(dlg);
-                    _push(SetupScreen(cameras: widget.cameras));
-                  },
-                  child: Container(
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: _red,
-                      border: Border.all(color: _ink, width: 2),
-                      boxShadow: [BoxShadow(color: _ink, offset: const Offset(4,4), blurRadius: 0)]),
-                    child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      const Icon(Icons.play_arrow_rounded,
-                        color: Colors.white, size: 20),
-                      const SizedBox(width: 8),
-                      Text('START INTERVIEW',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
-                          color: Colors.white, letterSpacing: 1.5)),
-                    ])))),
-              ])),
-          ]))));}
-
-  Widget _step(String num, String title, String desc, Color accent) {
-    final isAmber = accent == _amber;
-    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Container(width: 28, height: 28,
-        decoration: BoxDecoration(
-          color: accent,
-          border: Border.all(color: _ink, width: 1.5)),
-        child: Center(child: Text(num, style: TextStyle(
-          fontSize: 12, fontWeight: FontWeight.w900,
-          color: isAmber ? _ink : Colors.white)))),
-      const SizedBox(width: 10),
-      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title, style: TextStyle(
-          fontSize: 11, fontWeight: FontWeight.w900, color: _ink, letterSpacing: 0.5)),
-        const SizedBox(height: 2),
-        Text(desc, style: TextStyle(
-          fontSize: 11, fontWeight: FontWeight.w600, color: _dim, height: 1.4)),
-      ])),
-    ]);}
-
-  Widget _stat(String val, String lbl, Color accent) {
-    return Expanded(child: Column(
-      mainAxisAlignment: MainAxisAlignment.center, children: [
-      Text(val, style: TextStyle(
-        fontSize: 14, fontWeight: FontWeight.w900, color: accent)),
-      Text(lbl, style: TextStyle(
-        fontSize: 7, fontWeight: FontWeight.w900,
-        color: _dim, letterSpacing: 0.5)),
-    ]));}
 
 
 

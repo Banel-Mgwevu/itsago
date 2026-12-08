@@ -1,28 +1,35 @@
-﻿import 'package:flutter/foundation.dart';
+import 'app_log.dart';
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
-import 'package:http/http.dart' as http;
 import 'dart:async';
 import 'dart:convert';
 import 'audio_speech_manager.dart';
 import 'camera_face_manager.dart';
-import 'app_config.dart';
 import 'cloud_function_service.dart';
 import 'answer_recorder.dart';
 import 'analytics_service.dart';
+import 'answer_scoring.dart';
+import 'avatar_interviewer.dart';
+import 'turn_detector.dart';
 
 class InterviewManager {
 
   final List<CameraDescription>              cameras;
   final List<String>                         questions;
   final String                               company;
-  final String                               apiKey;
   final String                               interviewStyle; // friendly|neutral|pressure
   final Function(Map<String, dynamic>)       onStateUpdate;
   final Function(List<Map<String, dynamic>>) onNavigateToCompletion;
   final Function(String)?                    onEarlyStopAttempt;
 
+  /// Live video interviewer. When it's connected she asks the questions
+  /// face to face; otherwise (or if she drops) the voice-only
+  /// interviewer takes over.
+  final AvatarInterviewer?                   avatar;
+  bool get _avatarLive => avatar?.isLive ?? false;
+
   bool _disposed = false;
+  bool _navigated = false; // results screen already opened
   late final AudioSpeechManager _audio;
   late final CameraFaceManager  _camera;
   final AnswerRecorder _answerRec = AnswerRecorder();
@@ -35,7 +42,7 @@ class InterviewManager {
   String _speechStatus  = 'notListening';
   bool   _showQuestion  = true;
   bool   _showCamera    = false;
-  int    _countdown     = 5;
+  int    _countdown     = questionCountdownSeconds;
   bool   _countdownPaused = false;
   bool   _cameraReady   = false;
   bool   _timerPaused   = false;
@@ -49,8 +56,15 @@ class InterviewManager {
   int    _finalCountdown     = 3;
   bool   _showSpeakPrompt   = false;
   String _coachingTip       = '';
-  int    _coachingTipIndex  = 0;
   int    _silenceSeconds    = 0;
+
+  // Auto-finish: seconds of quiet since the mic last heard speech, and the
+  // "moving on in N" countdown shown once they seem to have finished.
+  int    _autoFinishIn      = 0;
+
+  // Camera + mic + voice set up while the first question card is showing,
+  // so there's no pause when the card closes.
+  Future<void>? _warmup;
 
   // Analysis state
   double _confidence    = 70.0;
@@ -58,7 +72,7 @@ class InterviewManager {
   List<String> _fillers = [];
   double _sentiment     = 0.0;
   String _sentimentText = 'Neutral';
-  double _cardOpacity   = 0.1;
+  final double _cardOpacity   = 0.1;
   bool   _isSpeaking    = false;
   int    _qStartMs      = 0;
   int    _firstSpeechMs = 0;
@@ -66,7 +80,6 @@ class InterviewManager {
 
   // Feature 2 - mid-answer coaching
   String _midCoachingMsg   = '';
-  int    _lowConfStreak    = 0;
   bool   _coachMsgShown    = false;
   String _currentAdaptedQ   = '';
 
@@ -84,22 +97,27 @@ class InterviewManager {
   // "Processing..." placeholder for the last answered question.
   final List<Future<void>> _pendingReviews = [];
 
+  /// Bumped every time a background review writes a result, so the
+  /// results screen can fill in each score as it arrives.
+  final ValueNotifier<int> resultsVersion = ValueNotifier(0);
+
+  /// Completes once every answer has been transcribed and scored (or
+  /// given up on). The results screen opens straight away and waits on
+  /// this before showing the overall grade and AI feedback.
+  Future<void> reviewsDone = Future.value();
+
   /// Longest an answer can run before it stops automatically. People can
   /// always tap COMPLETE ANSWER earlier.
   static const int maxAnswerSeconds = 120;
 
-  static const _coachingTips = [
-    'Sit up straight and face the camera directly',
-    'Take a slow deep breath - you have got this',
-    'Make eye contact with the camera lens, not the screen',
-    'Relax your shoulders and speak at a steady pace',
-    'Smile naturally - confidence starts with your expression',
-  ];
+  /// How long the question card shows before the interviewer asks it.
+  static const int questionCountdownSeconds = 3;
 
-  static const _fillerList = [
-    'um','uh','like','you know','so','actually',
-    'basically','well','okay','right',
-  ];
+  // Turn-taking: when have they finished answering? (see TurnDetector)
+  final TurnDetector _turn = TurnDetector();
+  double _wrapUp        = 0.0; // 0..1 progress of "wrapping up"
+  Timer? _turnTimer;
+
 
   Timer? _masterTimer;
   Timer? _preTimer;
@@ -111,11 +129,11 @@ class InterviewManager {
     required this.cameras,
     required this.questions,
     required this.company,
-    required this.apiKey,
     required this.onStateUpdate,
     required this.onNavigateToCompletion,
     this.interviewStyle = 'friendly',
     this.onEarlyStopAttempt,
+    this.avatar,
   }) {
     _adaptedQuestions = List.from(questions);
     _audio = AudioSpeechManager(
@@ -126,11 +144,12 @@ class InterviewManager {
     );
     _camera = CameraFaceManager(
       cameras:               cameras,
+      lowPower:              avatar != null,
       onCameraInitialized:   () => _push({'cameraInitialized': true}),
       onFaceDetectionChange: (f) => _push({'faceDetected': f}),
       onFaceWarning:         (w) => _push({'showingFaceWarning': w}),
       onCameraError:         (msg) {
-        print('Interview: camera unavailable ($msg) - continuing audio-only');
+        appLog('Interview: camera unavailable ($msg) - continuing audio-only');
         _push({'cameraInitialized': false, 'cameraUnavailable': true});
       },
     );
@@ -141,10 +160,22 @@ class InterviewManager {
   void startQuestionFlow() {
     _timerPaused = false;
     _resetCountdowns();
+    if (_avatarLive) {
+      // Face-to-face: no question card or countdown - she just asks.
+      _push({
+        'showingQuestion':        false,
+        'showingCamera':          true,
+        'showingFaceWarning':     false,
+        'showQuestionReview':     false,
+        'currentAdaptedQuestion': _currentAdaptedQ,
+      });
+      _transitionToCamera();
+      return;
+    }
     _push({
       'showingQuestion':      true,
       'showingCamera':        false,
-      'countdown':            5,
+      'countdown':            questionCountdownSeconds,
       'countdownPaused':      false,
       'analysisCardsOpacity': 0.05,
       'showingFaceWarning':   false,
@@ -153,7 +184,23 @@ class InterviewManager {
       'currentAdaptedQuestion': _currentAdaptedQ,
     });
     _startQuestionCountdown();
+    // Start camera/mic/voice now (only does real work the first time) so
+    // they're ready by the time the countdown ends.
+    unawaited(_warmUp());
   }
+
+  /// Starts the camera, mic and voice early (e.g. while the avatar
+  /// connects). Safe to call more than once.
+  Future<void> warmUp() => _warmUp();
+
+  Future<void> _warmUp() => _warmup ??= () async {
+    try {
+      await _camera.initializeCamera();
+      await _audio.initializeServices();
+    } catch (e) {
+      appLog('Interview: warm-up failed ($e) - continuing');
+    }
+  }();
 
   void pauseCountdown() {
     _countdownPaused = !_countdownPaused;
@@ -191,12 +238,9 @@ class InterviewManager {
       });
     }
 
-    // The most recently answered question's background review
-    // (transcription + scoring) may still be running - wait briefly for
-    // it so the completion screen shows its real transcript/score
-    // instead of the "Processing..." placeholder. Bounded so a slow
-    // network call can never hang the exit.
-    await _awaitPendingReviews();
+    // Answers still being transcribed/scored keep going in the
+    // background; the results screen opens now and fills them in.
+    reviewsDone = _finishReviews();
 
     // Fill all unanswered questions with zero scores
     for (int i = _results.length; i < questions.length; i++) {
@@ -223,6 +267,9 @@ class InterviewManager {
     _audio.stopAll();
     _camera.stopAll();
     _cancelAll();
+    unawaited(avatar?.end());
+    if (_navigated) return;
+    _navigated = true;
     onNavigateToCompletion(_results);
   }
 
@@ -236,6 +283,7 @@ class InterviewManager {
   void pauseInterviewTimer(bool pause) => _timerPaused = pause;
 
   void forceExitInterview() {
+    unawaited(avatar?.end());
     _answerRec.cancel();
     _isRecording = false;
     _cancelAll();
@@ -252,12 +300,17 @@ class InterviewManager {
   }
 
   Widget getCameraPreview() => _camera.getCameraPreview();
+  double get cameraAspectRatio => _camera.previewAspectRatio;
 
   void dispose() {
     _disposed = true;
     _cancelAll();
     _answerRec.cancel();
-    _answerRec.dispose();
+    // Answers may still be uploading for transcription after the
+    // interview screen closes - only release the recorder once they're done.
+    Future.wait(List.of(_pendingReviews))
+        .catchError((_) => <void>[])
+        .whenComplete(_answerRec.dispose);
     _audio.dispose();
     _camera.dispose();
   }
@@ -265,7 +318,7 @@ class InterviewManager {
   // - Question countdown -
 
   void _startQuestionCountdown() {
-    _countdown = 5;
+    _countdown = questionCountdownSeconds;
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
       if (_timerPaused || _countdownPaused) return;
       _countdown--;
@@ -277,19 +330,17 @@ class InterviewManager {
   Future<void> _transitionToCamera() async {
     _push({'showingQuestion': false, 'showingCamera': true,
            'analysisCardsOpacity': 0.05});
-    if (!_cameraReady) {
-      await _camera.initializeCamera();
-      await _audio.initializeServices();
-    }
+    await _warmUp(); // usually already finished during the countdown
+    if (_disposed) return;
     _camera.startFaceDetection();
-    await Future.delayed(const Duration(milliseconds: 500));
+    if (!_avatarLive) await Future.delayed(const Duration(milliseconds: 300));
+    if (_disposed) return;
     _startQuestion();
   }
 
   Future<void> _startQuestion() async {
     _resetCountdowns();
     _coachMsgShown = false;
-    _lowConfStreak = 0;
     _push({'isRecording': false, 'currentTranscript': '',
            'analysisCardsOpacity': 0.05, 'isSpeaking': false,
            'midCoachingMsg': '', 'lizzysReaction': ''});
@@ -312,7 +363,70 @@ class InterviewManager {
     } else {
       text = q;
     }
+
+    if (_avatarLive) {
+      final qAtStart = _qIdx;
+      final spoken = await avatar!.say(_avatarLine(q));
+      if (_disposed || _qIdx != qAtStart) return;
+      if (spoken) {
+        _onTTSComplete();
+        return;
+      }
+      // She dropped out - carry on with the voice-only interviewer.
+      appLog('Interview: avatar unavailable - switching to voice interviewer');
+      _push({'avatarLive': false});
+    }
     await _audio.speakQuestion(text);
+  }
+
+  /// What the avatar says for question [q]: a proper introduction first,
+  /// then a short, natural hand-off between answers, the way a real
+  /// interviewer moves on.
+  String _avatarLine(String q) {
+    final name = avatar?.name ?? 'Lizzy';
+    final co = company.trim();
+    if (_qIdx == 0) {
+      switch (interviewStyle) {
+        case 'pressure':
+          return 'Good day. I\'m $name, and I\'ll be conducting your interview'
+              '${co.isNotEmpty ? ' for $co' : ''}. I\'ll be looking for clear, '
+              'specific answers, so take a moment if you need it. '
+              'Let\'s begin. $q';
+        case 'neutral':
+          return 'Hello, I\'m $name. Thank you for joining'
+              '${co.isNotEmpty ? ' us at $co' : ''}. I\'ll ask you '
+              '${questions.length} questions. First question. $q';
+        default:
+          return 'Hi there, I\'m $name. Thanks for making the time today'
+              '${co.isNotEmpty ? ', and welcome to your interview with $co' : ''}. '
+              'Just relax and answer like you would in a real interview. '
+              'Let\'s start. $q';
+      }
+    }
+    final isLast = _qIdx == questions.length - 1;
+    final pool = switch (interviewStyle) {
+      'pressure' => ['Okay.', 'Noted. Moving on.', 'Right.', 'Fine. Next question.'],
+      'neutral'  => ['Thank you.', 'Thank you. Next question.', 'Okay, noted.'],
+      _          => ['Thank you, that\'s helpful.', 'Great, thanks for sharing that.',
+                     'Okay, I like that.', 'Thanks. Let\'s keep going.',
+                     'Alright, thank you.'],
+    };
+    final ack = pool[_qIdx % pool.length];
+    final lead = isLast
+        ? (interviewStyle == 'pressure' ? 'Final question.' : 'And my last question for you.')
+        : '';
+    return [ack, lead, q].where((s) => s.isNotEmpty).join(' ');
+  }
+
+  /// The avatar closes the interview before the results open.
+  Future<void> _avatarSignOff() async {
+    if (!_avatarLive) return;
+    final line = interviewStyle == 'pressure'
+        ? 'That\'s the end of the interview. Your results are ready.'
+        : 'That\'s all from me. Thank you so much for your time today - '
+          'let\'s have a look at how you did.';
+    await avatar!.say(line).timeout(const Duration(seconds: 12),
+        onTimeout: () => true);
   }
 
   // - Pre-recording countdown -
@@ -323,41 +437,25 @@ class InterviewManager {
     // running through the TTS, and we must not start the on-device
     // recognizer - it would steal the mic from the WAV recorder.
     if (_isRecording) return;
-    _push({'ttsCompleted': true, 'recordingCanStart': true});
-    _startPreCountdown();
-  }
-  void _startPreCountdown() {
-    if (_showPreCountdown || _preCountdownDone || _showFinalCountdown) return;
-    _preCountdownDone = false;
-    _preCountdown     = 3;
-    _push({'showingPreRecordingCountdown': true,
-           'preRecordingCountdown': 3,
-           'analysisCardsOpacity': 0.05});
-    _preTimer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (_preCountdownDone || _isRecording) { t.cancel(); return; }
-      _preCountdown--;
-      final tip = _camera.faceDetected
-        ? _coachingTips[_coachingTipIndex % _coachingTips.length]
-        : 'Move closer - make sure your face is visible';
-      _coachingTipIndex++;
-      _coachingTip = tip;
-      if (_preCountdown <= 0) {
-        _preCountdownDone = true;
-        t.cancel();
-        _push({'showingPreRecordingCountdown': false,
-               'preRecordingCountdown': 0,
-               'recordingCanStart': true, 'coachingTip': ''});
-        _startRecording();
-      } else {
-        _push({'preRecordingCountdown': _preCountdown, 'coachingTip': tip});
-      }
+    // The interviewer finishing the question is the cue - start listening
+    // straight away instead of running a separate "get ready" countdown.
+    // Only once per question (face-warning speech can also end TTS).
+    if (_preCountdownDone || _showFinalCountdown) return;
+    _preCountdownDone = true;
+    _push({'ttsCompleted': true, 'recordingCanStart': true,
+           'showingPreRecordingCountdown': false, 'coachingTip': ''});
+    final q = _qIdx;
+    // Brief beat so the speaker fully hands the audio over to the mic.
+    _preTimer = Timer(const Duration(milliseconds: 400), () {
+      if (_disposed || _isRecording || _qIdx != q) return;
+      _startRecording();
     });
   }
 
   // - Recording -
 
   void _startRecording() {
-    print('ðŸŽ¤ _startRecording - recording begins, starting mic now');
+    appLog('ðŸŽ¤ _startRecording - recording begins, starting mic now');
     _recDuration     = 0;
     _silenceSeconds  = 0;
     _lastSnapshot    = '';
@@ -366,9 +464,10 @@ class InterviewManager {
     _firstSpeechMs   = 0;
     _showSpeakPrompt = true;
     _midCoachingMsg  = '';
-    _lowConfStreak   = 0;
     _coachMsgShown   = false;
+    _autoFinishIn    = 0;
     _push({
+      'autoFinishIn':              0,
       'isRecording':               true,
       'isAnalyzing':               true,
       'currentTranscript':         '',
@@ -392,18 +491,10 @@ class InterviewManager {
     // returns nothing (e.g. this Huawei's doneNoResult), this is the
     // ONLY source of the transcript. Amplitude drives the live
     // "speaking" visuals so the UI still reacts to the user's voice.
-    _answerRec.start(onAmplitude: (db) {
-      if (!_isRecording || _timerPaused) return;
-      if (db > -35.0) {
-        _isSpeaking     = true;
-        _silenceSeconds = 0;
-        if (_firstSpeechMs == 0) {
-          _firstSpeechMs = DateTime.now().millisecondsSinceEpoch;
-        }
-        _push({'isSpeaking': true, 'analysisCardsOpacity': 0.05});
-      }
-    });
+    _turn.reset(DateTime.now().millisecondsSinceEpoch);
+    _answerRec.start(onAmplitude: _onMicLevel);
     _startAnalysisLoop();
+    _startTurnDetection();
 
     _masterTimer = Timer.periodic(const Duration(seconds: 1), (t) {
       if (!_isRecording) { t.cancel(); return; }
@@ -450,6 +541,9 @@ class InterviewManager {
         }
       }
 
+      // (Ending the answer when they go quiet is handled by
+      // _startTurnDetection, which checks every 250ms.)
+
       // Final countdown
       if (_recDuration == maxAnswerSeconds - 3 && !_showFinalCountdown) {
         _showFinalCountdown = true;
@@ -474,6 +568,71 @@ class InterviewManager {
         // _doStopRecording() already reserved the result and advanced -
         // nothing left to do here.
       }
+    });
+  }
+
+  // - Turn-taking: knowing when they've finished answering -
+  //
+  // A real interviewer doesn't wait for a button: once you've said your
+  // piece and gone quiet for a few seconds, they move on. We do the same
+  // from the mic level:
+  //  * the "voice" threshold adapts to the room (a noisy taxi rank or a
+  //    humming fan won't count as talking forever),
+  //  * once they've actually answered, ~2.5-3.5 s of quiet ends the turn
+  //    (a little longer early on, when people pause to think),
+  //  * the last ~1.6 s shows a gentle "wrapping up" bar - talking again
+  //    cancels it,
+  //  * if they never say anything, the question moves on after 25 s.
+  // The "I'm done" button still works for anyone who wants it.
+
+  void _onMicLevel(double db) {
+    if (!_isRecording || _timerPaused) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (!_turn.onLevel(db, now)) return;
+    _silenceSeconds = 0;
+    if (_firstSpeechMs == 0) _firstSpeechMs = now;
+    if (!_isSpeaking || _wrapUp > 0 || _autoFinishIn > 0) {
+      _isSpeaking = true;
+      _wrapUp = 0;
+      _autoFinishIn = 0;
+      _push({'isSpeaking': true, 'analysisCardsOpacity': 0.05,
+             'wrapUp': 0.0, 'autoFinishIn': 0});
+    }
+  }
+
+  void _startTurnDetection() {
+    _turnTimer?.cancel();
+    _turnTimer = Timer.periodic(const Duration(milliseconds: 250), (t) {
+      if (!_isRecording) { t.cancel(); return; }
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (_timerPaused) { _turn.hold(now); return; } // exit dialog open
+
+      final st = _turn.tick(now);
+      if (st.end != TurnEnd.none) {
+        appLog(st.end == TurnEnd.answered
+          ? 'Turn: answer ended after ${st.quietMs}ms of quiet '
+            '(${(_turn.voicedMs / 1000).toStringAsFixed(1)}s spoken)'
+          : 'Turn: no answer - moving on');
+        t.cancel();
+        _wrapUp = 0;
+        _autoFinishIn = 0;
+        _isSpeaking = false;
+        _push({'wrapUp': 0.0, 'autoFinishIn': 0, 'isSpeaking': false});
+        _doStopRecording();
+        return;
+      }
+      final updates = <String, dynamic>{};
+      if (st.speaking != _isSpeaking) {
+        _isSpeaking = st.speaking;
+        updates['isSpeaking'] = st.speaking;
+      }
+      if (st.wrapUp != _wrapUp) {
+        _wrapUp = st.wrapUp;
+        _autoFinishIn = st.secondsLeft;
+        updates['wrapUp'] = st.wrapUp;
+        updates['autoFinishIn'] = st.secondsLeft;
+      }
+      if (updates.isNotEmpty) _push(updates);
     });
   }
 
@@ -509,6 +668,9 @@ class InterviewManager {
   bool _stopAndReserveResult() {
     if (!_isRecording) return false;
     _isRecording = false;
+    _autoFinishIn = 0;
+    _turnTimer?.cancel();
+    _wrapUp = 0;
     _audio.stopAll(); // stop mic + TTS immediately
     _masterTimer?.cancel();
     _analysisTimer?.cancel();
@@ -595,17 +757,17 @@ class InterviewManager {
     required double eyeScore,
   }) async {
     final tag = 'Review Q${qIdx + 1}';
-    print('$tag: started');
+    appLog('$tag: started');
     try {
       String transcript = '';
       try {
         transcript = await _answerRec.stopAndTranscribe()
             .timeout(const Duration(seconds: 60), onTimeout: () {
-          print('$tag: transcription timed out after 60s');
+          appLog('$tag: transcription timed out after 60s');
           return '';
         });
       } catch (e) {
-        print('$tag: transcription threw: $e');
+        appLog('$tag: transcription threw: $e');
       }
       if (transcript.trim().isEmpty) {
         if (spoke) {
@@ -616,26 +778,24 @@ class InterviewManager {
         }
         transcript = '[NO RESPONSE - SILENT]';
       }
-      print('$tag: transcript ready (${transcript.length} chars)');
-      if (_disposed) {
-        print('$tag: aborted - manager disposed before scoring');
-        return;
-      }
+      appLog('$tag: transcript ready (${transcript.length} chars)');
+      // Keep going even if the interview screen has closed - the results
+      // screen is waiting for this score.
 
-      final fillers        = _computeFillers(transcript);
-      final sentimentData  = _computeSentiment(transcript);
-      final sentimentScore = sentimentData['sentimentScore'] as double;
+      final fillers        = AnswerScoring.fillers(transcript);
+      final sentimentData  = AnswerScoring.sentiment(transcript);
+      final sentimentScore = sentimentData.score;
 
       double? scored;
       try {
         scored = await _scoreContentFor(
             question: question, transcript: transcript)
             .timeout(const Duration(seconds: 20), onTimeout: () {
-          print('$tag: content scoring timed out after 20s');
+          appLog('$tag: content scoring timed out after 20s');
           return null;
         });
       } catch (e) {
-        print('$tag: content scoring threw: $e');
+        appLog('$tag: content scoring threw: $e');
       }
       if (scored == null) {
         // No fake 60 - say honestly that this answer couldn't be scored.
@@ -644,42 +804,20 @@ class InterviewManager {
         return;
       }
       final double contentScore = scored;
-      print('$tag: content score = $contentScore');
-      if (_disposed) {
-        print('$tag: aborted - manager disposed after scoring');
-        return;
-      }
+      appLog('$tag: content score = $contentScore');
 
-      final words = transcript.split(RegExp(r'\s+'))
-          .where((w) => w.isNotEmpty).length;
-      final voiceScore   = _scoreVoiceFor(
-          words: words, fillers: fillers.length, recDuration: recDuration);
-      final postureScore = _scorePostureFor(
-          faceDetected: faceDetected, faceWarnings: faceWarnings);
-      final toneScore    = _scoreToneFor(sentimentScore: sentimentScore);
-
-      final isNoResponse = transcript.startsWith('[') ||
-          transcript.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length < 3;
-      // What they SAID counts most. Delivery and camera signals only
-      // nudge the score - front-camera eye contact in particular is noisy.
-      final blended = ((contentScore * 0.75) +
-                       (voiceScore   * 0.10) +
-                       (postureScore * 0.05) +
-                       (eyeScore     * 0.05) +
-                       (toneScore    * 0.05)).clamp(0.0, 100.0);
-      final confidence = isNoResponse
-          ? blended.clamp(2.0, 8.0)
-          : contentScore < 15
-          ? blended.clamp(3.0, 15.0)
-          : contentScore < 30
-          ? blended.clamp(10.0, 32.0)
-          : blended.clamp(20.0, 96.0);
-      final emotion = confidence >= 83 ? 'Very Confident'
-                    : confidence >= 73 ? 'Confident'
-                    : confidence >= 63 ? 'Composed'
-                    : confidence >= 50 ? 'Neutral'
-                    : confidence >= 38 ? 'Nervous'
-                    : 'Very Nervous';
+      final words = AnswerScoring.wordCount(transcript);
+      final confidence = AnswerScoring.blend(
+        content:    contentScore,
+        voice:      AnswerScoring.voice(
+            words: words, fillers: fillers.length, seconds: recDuration),
+        posture:    AnswerScoring.posture(
+            faceDetected: faceDetected, faceWarnings: faceWarnings),
+        eye:        eyeScore,
+        tone:       AnswerScoring.tone(sentimentScore),
+        noResponse: AnswerScoring.isNoResponse(transcript),
+      );
+      final emotion = AnswerScoring.emotionFor(confidence);
 
       if (resultIndex < _results.length) {
         _results[resultIndex] = {
@@ -689,26 +827,28 @@ class InterviewManager {
           'emotion':        emotion,
           'fillerWords':    fillers,
           'sentimentScore': sentimentScore,
-          'sentiment':      sentimentData['sentiment'],
+          'sentiment':      sentimentData.label,
           'wordCount':      words,
           'wordsPerSecond': recDuration > 0 ? words / recDuration : 0.0,
           'fillerRatio':    words > 0 ? fillers.length / words : 0.0,
           'scored':         true,
         };
-        print('$tag: done - confidence=$confidence');
+        resultsVersion.value++;
+        appLog('$tag: done - confidence=$confidence');
       } else {
-        print('$tag: FAILED TO SAVE - resultIndex $resultIndex out of range '
+        appLog('$tag: FAILED TO SAVE - resultIndex $resultIndex out of range '
             '(results has ${_results.length} entries)');
       }
 
       // Cosmetic only - never affects saved results, safe to finish last.
-      unawaited(_lizzysReaction(transcript, confidence));
-      unawaited(_adaptNextQuestion(qIdx + 1, confidence));
+      if (!_disposed) {
+        unawaited(_adaptNextQuestion(qIdx + 1, confidence));
+      }
     } catch (e, st) {
       // This review must never get permanently stuck on "Processing..."
       // - if anything above threw unexpectedly, write a clear failure
       // marker now instead of leaving the placeholder forever.
-      print('$tag: CRASHED: $e\n$st');
+      appLog('$tag: CRASHED: $e\n$st');
       if (resultIndex < _results.length &&
           _results[resultIndex]['transcript'] == 'Processing...') {
         _markUnscored(resultIndex, tag, 'review crashed: $e');
@@ -720,7 +860,7 @@ class InterviewManager {
   /// a number. Unscored answers are left out of every average.
   void _markUnscored(int resultIndex, String tag, String reason,
       {String transcript = ''}) {
-    print('$tag: UNSCORED - $reason');
+    appLog('$tag: UNSCORED - $reason');
     if (resultIndex >= _results.length) return;
     _results[resultIndex] = {
       ..._results[resultIndex],
@@ -728,6 +868,7 @@ class InterviewManager {
       'confidence': 0.0,
       'scored':     false,
     };
+    resultsVersion.value++;
   }
 
   /// Waits for background reviews (transcription + scoring) before the
@@ -742,11 +883,13 @@ class InterviewManager {
         questions: _results.length, scored: scored.length, avgScore: avg);
   }
 
-  Future<void> _awaitPendingReviews() async {
+  /// Waits (bounded) for every answer's background review, then marks any
+  /// that still haven't finished as "couldn't score". Runs while the
+  /// results screen is already showing.
+  Future<void> _finishReviews() async {
     if (_pendingReviews.isNotEmpty) {
-      _push({'finishingUp': true});
       try {
-        await Future.wait(_pendingReviews)
+        await Future.wait(List.of(_pendingReviews))
             .timeout(const Duration(seconds: 85), onTimeout: () => []);
       } catch (_) {}
     }
@@ -806,146 +949,14 @@ class InterviewManager {
     return null; // caller shows "couldn't score this answer"
   }
 
-  /// VOICE: how the answer sounds - amount said for the time available,
-  /// speaking pace, and filler usage. Calibrated for answers of up to
-  /// 2 minutes (a comfortable ~2-2.5 words/sec).
-  double _scoreVoiceFor({
-    required int words,
-    required int fillers,
-    required int recDuration,
-  }) {
-    final double wordScore = words < 12   ? 20.0
-                           : words < 30   ? 55.0
-                           : words <= 320 ? 100.0
-                           : 85.0; // very long - slightly penalise rambling
 
-    double paceScore = 65.0;
-    if (recDuration > 0 && words > 0) {
-      final wps = words / recDuration;
-      if      (wps >= 1.5 && wps <= 3.0) paceScore = 95.0;
-      else if (wps >= 1.0 && wps <= 3.8) paceScore = 78.0;
-      else if (wps  < 0.5 || wps  > 4.5) paceScore = 40.0;
-    }
 
-    final ratio = words > 0 ? fillers / words : 0.0;
-    final double fillerScore = ratio <= 0.03 ? 100.0
-                             : ratio <= 0.08 ? 75.0
-                             : ratio <= 0.15 ? 45.0
-                             : 20.0;
 
-    return (wordScore * 0.40) + (paceScore * 0.30) + (fillerScore * 0.30);
-  }
 
-  /// POSTURE / PRESENCE: staying framed and facing the camera throughout
-  /// the answer. Uses face presence and how often the "face lost" warning
-  /// fired. (True body-posture and hand-gesture tracking needs pose
-  /// detection - see note in chat - so camera framing is the proxy here.)
-  double _scorePostureFor({
-    required bool faceDetected,
-    required int  faceWarnings,
-  }) {
-    double score = faceDetected ? 88.0 : 35.0;
-    score -= faceWarnings * 10.0;
-    return score.clamp(0.0, 100.0);
-  }
-
-  /// TONE: positivity of the language used in the answer.
-  /// sentimentScore runs -1..1 -> map to 30-95 so neutral answers sit at
-  /// a reasonable baseline instead of being punished.
-  double _scoreToneFor({required double sentimentScore}) {
-    return (62.0 + sentimentScore * 55.0).clamp(30.0, 95.0);
-  }
-
-  /// Pure, side-effect-free filler detection for the background review
-  /// pipeline - unlike _detectFillers(), this never pushes UI state, so
-  /// it's safe to call after the interview has already moved on to a
-  /// later question without corrupting that question's live display.
-  List<String> _computeFillers(String text) {
-    final words = text.toLowerCase().split(RegExp(r'\s+'));
-    return words
-        .map((w) => w.replaceAll(RegExp(r'[^\w]'), ''))
-        .where(_fillerList.contains)
-        .toList();
-  }
-
-  /// Pure, side-effect-free sentiment detection - see _computeFillers.
-  Map<String, dynamic> _computeSentiment(String text) {
-    const pos = ['good','great','excellent','amazing','love','excited','passionate'];
-    const neg = ['bad','terrible','hate','difficult','problem','issue','struggle'];
-    final ws = text.toLowerCase().split(' ');
-    final p  = ws.where((w) => pos.any(w.contains)).length;
-    final n  = ws.where((w) => neg.any(w.contains)).length;
-    return {
-      'sentiment':      p > n ? 'Positive' : n > p ? 'Negative' : 'Neutral',
-      'sentimentScore': p > n ? 0.3 + (p - n) * 0.1
-                      : n > p ? -(0.3 + (n - p) * 0.1) : 0.0,
-    };
-  }
   // - Answer flow -
 
-  Future<void> _lizzysReaction(String transcript, double confidence) async {
-    final isReal = !transcript.startsWith('[');
-    if (!isReal) return;
-    final words = transcript.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
-    if (words < 5) return; // Too short to react to
-
-    final stylePrompt = interviewStyle == 'pressure'
-      ? 'You are a tough interviewer. React critically in 1 sentence. '
-        'Acknowledge what they said but push back or show skepticism. '
-        'No longer than 15 words.'
-      : interviewStyle == 'neutral'
-      ? 'You are a professional interviewer. Give a brief neutral '
-        'acknowledgment in 1 sentence. No emotion. Max 10 words.'
-      : 'You are a warm interviewer named Lizzy. React encouragingly '
-        'in 1 sentence. Be natural and human. Max 15 words.';
-
-    try {
-      final res = await CloudFunctionService.callClaude(
-          model: 'claude-haiku-4-5-20251001',
-          maxTokens: 50,
-          messages: [{'role': 'user', 'content':
-            '$stylePrompt\n\n'
-            'The candidate just answered: "${transcript.length > 200 ? transcript.substring(0, 200) : transcript}"\n'
-            'Their confidence score was ${confidence.round()}%.\n'
-            'Return only the reaction sentence, nothing else.'}],
-        );
-
-        if (_disposed) return; // interview may have ended while this was in flight
-        final reaction = (CloudFunctionService.extractText(res)).trim();
-        if (reaction.isNotEmpty) _push({'lizzysReaction': reaction});
-    } catch (e) {
-      if (kDebugMode) print('Reaction failed: $e');
-    }
-  }
 
 
-  String _buildCoachingTip(int words, int fillers, double confidence) {
-    if (words < 10) return 'Too brief - give at least one clear sentence that directly answers the question, then an example.';
-    if (words < 20) return 'Add one specific example or detail to your next answer. A concrete point makes a short answer much stronger.';
-    if (fillers > 5) return 'You used many filler words. Pause silently instead of saying um or like - a pause sounds more confident.';
-    if (confidence < 45) return 'Focus on answering the question directly first, then add a supporting detail. Lead with your main point.';
-    if (confidence >= 78) return 'Strong answer! Keep being specific - numbers, names, and outcomes make short answers memorable.';
-    return 'Good effort. Next time, open with a direct answer to the question, then back it up with one specific example.';
-  }
-  Future<void> _postQuestionReview() async {
-    final words = _transcript.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
-    final tip = _buildCoachingTip(words, _fillers.length, _confidence);
-    final reviewData = {
-      'qNum':       _qIdx + 1,
-      'total':      questions.length,
-      'confidence': _confidence.round(),
-      'emotion':    _emotion,
-      'fillers':    _fillers.length,
-      'words':      words,
-      'duration':   _recDuration,
-      'coachingTip': tip,
-      'question':   questions[_qIdx],
-    };
-    _push({'showQuestionReview': true, 'reviewData': reviewData});
-    // Show for 4 seconds
-    await Future.delayed(const Duration(seconds: 7));
-    _push({'showQuestionReview': false});
-  }
 
   Future<void> _adaptNextQuestion(int nextIdx, double confidence) async {
     if (nextIdx >= questions.length) return;
@@ -987,18 +998,21 @@ class InterviewManager {
     double flow = 65.0;
     if (wCount > 0) {
       final ratio = _fillers.length / wCount;
-      if      (ratio > 0.15) flow -= 25.0;
-      else if (ratio > 0.08) flow -= 12.0;
+      if      (ratio > 0.15) {
+        flow -= 25.0;
+      } else if (ratio > 0.08) flow -= 12.0;
       else if (ratio < 0.03) flow += 15.0;
     }
-    if      (wCount >= 60) flow += 18.0;
-    else if (wCount >= 30) flow += 8.0;
+    if      (wCount >= 60) {
+      flow += 18.0;
+    } else if (wCount >= 30) flow += 8.0;
     else if (wCount  <  8) flow -= 12.0;
     double pace = 65.0;
     if (_recDuration > 0 && wCount > 0) {
       final wps = wCount / _recDuration;
-      if      (wps >= 1.5 && wps <= 3.0) pace += 22.0;
-      else if (wps >= 1.0 && wps <= 3.8) pace += 10.0;
+      if      (wps >= 1.5 && wps <= 3.0) {
+        pace += 22.0;
+      } else if (wps >= 1.0 && wps <= 3.8) pace += 10.0;
       else if (wps  < 0.5 || wps  > 4.5) pace -= 20.0;
     }
     double body = 55.0;
@@ -1011,12 +1025,7 @@ class InterviewManager {
     final smoothed = _confidence <= 8.0
         ? _confidence  // preserve skip/no-response low score
         : ((_confidence * 0.55) + (raw * 0.45)).clamp(15.0, 95.0);
-    final emotion  = smoothed >= 83 ? 'Very Confident'
-                   : smoothed >= 73 ? 'Confident'
-                   : smoothed >= 63 ? 'Composed'
-                   : smoothed >= 50 ? 'Neutral'
-                   : smoothed >= 38 ? 'Nervous'
-                   : 'Very Nervous';
+    final emotion  = AnswerScoring.emotionFor(smoothed);
     _confidence = smoothed;
     _push({
       'confidenceScore':      smoothed,
@@ -1041,11 +1050,7 @@ class InterviewManager {
   }
 
   void _detectFillers(String text) {
-    final words    = text.toLowerCase().split(RegExp(r'\s+'));
-    final detected = words
-        .map((w) => w.replaceAll(RegExp(r'[^\w]'), ''))
-        .where(_fillerList.contains)
-        .toList();
+    final detected = AnswerScoring.fillers(text);
     final prev = _fillers.length;
     _fillers = detected;
     _push({'fillerWords': detected});
@@ -1059,16 +1064,8 @@ class InterviewManager {
   }
 
   void _detectSentiment(String text) {
-    const pos = ['good','great','excellent','amazing','love','excited','passionate'];
-    const neg = ['bad','terrible','hate','difficult','problem','issue','struggle'];
-    final ws = text.toLowerCase().split(' ');
-    final p  = ws.where((w) => pos.any(w.contains)).length;
-    final n  = ws.where((w) => neg.any(w.contains)).length;
-    _push({
-      'sentiment':      p > n ? 'Positive' : n > p ? 'Negative' : 'Neutral',
-      'sentimentScore': p > n ? 0.3 + (p - n) * 0.1
-                      : n > p ? -(0.3 + (n - p) * 0.1) : 0.0,
-    });
+    final s = AnswerScoring.sentiment(text);
+    _push({'sentiment': s.label, 'sentimentScore': s.score});
   }
 
   // - Results -
@@ -1101,19 +1098,23 @@ class InterviewManager {
     if (_qIdx < questions.length - 1) {
       _qIdx++;
       _resetForQuestion();
-      Timer(const Duration(seconds: 1), startQuestionFlow);
+      // On a video call she replies almost straight away, like a person.
+      Timer(Duration(milliseconds: _avatarLive ? 250 : 1000), startQuestionFlow);
     } else {
       _timerPaused = false;
       _audio.stopAll();
-      _camera.stopAll();
       _cancelAll();
-      await Future.delayed(const Duration(seconds: 1));
-      // The very last question's background review (transcription +
-      // scoring) may still be running at this point - wait briefly for
-      // it so the completion screen never shows a "Processing..."
-      // placeholder. Bounded so a slow network call can't hang the exit.
-      await _awaitPendingReviews();
-      _logCompletion();
+      // She thanks them and says goodbye, like a real interview.
+      await _avatarSignOff();
+      if (_disposed || _navigated) return; // they exited during the goodbye
+      unawaited(avatar?.end());
+      _camera.stopAll();
+      await Future.delayed(const Duration(milliseconds: 300));
+      if (_disposed || _navigated) return;
+      _navigated = true;
+      // Go straight to the results screen. Answers still being
+      // transcribed/scored fill in there as they finish.
+      reviewsDone = _finishReviews().then((_) => _logCompletion());
       onNavigateToCompletion(_results);
     }
   }
@@ -1130,7 +1131,6 @@ class InterviewManager {
     _lastSnapshot   = '';
     _timerPaused    = false;
     _midCoachingMsg = '';
-    _lowConfStreak  = 0;
     _coachMsgShown  = false;
     _currentAdaptedQ = _qIdx < _adaptedQuestions.length ? _adaptedQuestions[_qIdx] : questions[_qIdx];
     _resetCountdowns();
@@ -1171,6 +1171,7 @@ class InterviewManager {
   }
 
   void _cancelAll() {
+    _turnTimer?.cancel();
     _masterTimer?.cancel();
     _preTimer?.cancel();
     _analysisTimer?.cancel();
@@ -1206,10 +1207,12 @@ class InterviewManager {
     if (updates.containsKey('showingSpeakPrompt'))           _showSpeakPrompt  = updates['showingSpeakPrompt'];
     if (updates.containsKey('coachingTip'))                  _coachingTip      = updates['coachingTip'] as String? ?? '';
     if (updates.containsKey('midCoachingMsg'))               _midCoachingMsg   = updates['midCoachingMsg'] as String? ?? '';
+    if (updates.containsKey('autoFinishIn'))                 _autoFinishIn     = updates['autoFinishIn'] as int? ?? 0;
     if (updates.containsKey('currentAdaptedQuestion'))       _currentAdaptedQ = updates['currentAdaptedQuestion'] as String? ?? _currentAdaptedQ;
     if (updates.containsKey('showQuestionReview'))           _showReview       = updates['showQuestionReview'];
-    if (updates.containsKey('reviewData') && updates['reviewData'] != null)
+    if (updates.containsKey('reviewData') && updates['reviewData'] != null) {
       _reviewData = Map<String, dynamic>.from(updates['reviewData']);
+    }
 
     onStateUpdate({
       'currentQuestionIndex':          _qIdx,
@@ -1233,6 +1236,8 @@ class InterviewManager {
       'showingSpeakPrompt':            _showSpeakPrompt,
       'coachingTip':                   _coachingTip,
       'midCoachingMsg':                _midCoachingMsg,
+      'autoFinishIn':                  _autoFinishIn,
+      'wrapUp':                        _wrapUp,
       'confidenceScore':               _confidence,
       'emotion':                       _emotion,
       'fillerWords':                   _fillers,

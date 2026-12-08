@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import 'app_theme.dart';
 import 'setup_screen.dart';
@@ -27,7 +27,6 @@ class _InterviewModeScreenState extends State<InterviewModeScreen>
           .animate(CurvedAnimation(parent: _entryCtrl,
               curve: Interval(a, b, curve: Curves.easeOut)));
 
-  bool _jobSpecificUnlocked = false;
   bool _hasAccess = false;
 
   @override
@@ -42,20 +41,18 @@ class _InterviewModeScreenState extends State<InterviewModeScreen>
   Widget _accessRibbon(String unlockedLabel) => _hasAccess
       ? _priceRibbon(label: unlockedLabel, bg: AppColors.ink, fg: Colors.white,
           icon: Icons.check_rounded)
-      : _priceRibbon(label: 'PREMIUM  R80 / MONTH', bg: AppColors.amber, fg: AppColors.ink,
+      : _priceRibbon(label: 'PREMIUM', bg: AppColors.amber, fg: AppColors.ink,
           icon: Icons.lock_rounded);
 
   Future<void> _initPurchase() async {
     final svc = PurchaseService();
     svc.onJobSpecificPurchaseSuccess = (_) {
       if (mounted) {
-        setState(() => _jobSpecificUnlocked = true);
         Navigator.of(context).popUntil((r) => r.isCurrent);
         _push(JobSpecificSetupScreen(cameras: widget.cameras));
       }
     };
     await svc.init();
-    if (mounted) setState(() => _jobSpecificUnlocked = svc.isJobSpecificUnlocked);
   }
 
   @override
@@ -75,76 +72,7 @@ class _InterviewModeScreenState extends State<InterviewModeScreen>
     _push(JobSpecificSetupScreen(cameras: widget.cameras));
   }
 
-  Widget _paywallFeature(IconData icon, String title, String sub) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: Row(children: [
-      Container(width: 32, height: 32,
-        decoration: BoxDecoration(color: AppColors.red.withOpacity(0.1),
-          border: Border.all(color: AppColors.red, width: 1)),
-        child: Icon(icon, color: AppColors.red, size: 16)),
-      const SizedBox(width: 12),
-      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.ink)),
-        Text(sub, style: TextStyle(fontSize: 10.5, color: AppColors.dim)),
-      ])),
-    ]));
 
-  void _showPaywallDialog() {
-    showDialog(context: context, builder: (_) => Dialog(
-      backgroundColor: Colors.transparent,
-      child: Container(
-        decoration: BoxDecoration(color: Colors.white,
-          border: Border.all(color: AppColors.ink, width: 2),
-          boxShadow: const [AppShadows.hard4]),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(width: double.infinity, color: AppColors.ink, padding: const EdgeInsets.all(16),
-            child: Column(children: [
-              const Icon(Icons.psychology_alt_rounded, color: AppColors.red, size: 32),
-              const SizedBox(height: 8),
-              Text('JOB SPECIFIC INTERVIEW', style: AppText.title.copyWith(
-                color: Colors.white, letterSpacing: 1.5)),
-              const SizedBox(height: 4),
-              const Text('Get the exact questions for the job you want',
-                style: TextStyle(fontSize: 11, color: Colors.white70)),
-            ])),
-          Padding(padding: const EdgeInsets.all(20), child: Column(children: [
-            _paywallFeature(Icons.gps_fixed_rounded, 'The exact role, not generic questions',
-              'Built from the company and job title you give us'),
-            _paywallFeature(Icons.trending_up_rounded, 'Matched to your level',
-              'Junior, mid-level or senior difficulty'),
-            _paywallFeature(Icons.visibility_rounded, 'Walk in already knowing what is coming',
-              'Practice the real questions before the real interview'),
-            _paywallFeature(Icons.all_inclusive_rounded, 'Yours for good',
-              'One-time payment, unlimited use after'),
-            const SizedBox(height: 16),
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Text('R50', style: TextStyle(fontSize: 36, fontWeight: FontWeight.w900, color: AppColors.ink)),
-              const SizedBox(width: 8),
-              Text('once off', style: TextStyle(fontSize: 12, color: AppColors.dim, fontWeight: FontWeight.w600)),
-            ]),
-            const SizedBox(height: 16),
-            GestureDetector(
-              onTap: () async {
-                final svc = PurchaseService();
-                await svc.buyJobSpecificInterview();
-              },
-              child: Container(width: double.infinity, height: 52,
-                decoration: const BoxDecoration(color: AppColors.red,
-                  border: AppBorders.ink2, boxShadow: [AppShadows.hard4]),
-                child: const Center(child: Text('UNLOCK FOR R50', style: TextStyle(
-                  fontSize: 14, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 1.5))))),
-            const SizedBox(height: 10),
-            GestureDetector(
-              onTap: () async {
-                Navigator.pop(context);
-                await PurchaseService().restorePurchases();
-                if (mounted) setState(() => _jobSpecificUnlocked = PurchaseService().isJobSpecificUnlocked);
-              },
-              child: const Text('Restore purchase', style: TextStyle(
-                fontSize: 11, color: Colors.grey, decoration: TextDecoration.underline))),
-          ])),
-        ]))));
-  }
 
   Widget _priceRibbon({required String label, required Color bg, required Color fg, IconData? icon}) {
     return Container(
@@ -201,18 +129,18 @@ class _InterviewModeScreenState extends State<InterviewModeScreen>
                     Positioned(top: 0, right: 0,
                       child: Container(width: 18, height: 18,
                         color: isAmber
-                          ? Colors.black.withOpacity(0.09)
-                          : Colors.white.withOpacity(0.12))),
+                          ? Colors.black.withValues(alpha: 0.09)
+                          : Colors.white.withValues(alpha: 0.12))),
                     Positioned(bottom: 7, left: 7,
                       child: Container(width: 7, height: 7,
                         decoration: BoxDecoration(shape: BoxShape.circle,
                           color: isAmber
-                            ? Colors.black.withOpacity(0.15)
-                            : Colors.white.withOpacity(0.25)))),
+                            ? Colors.black.withValues(alpha: 0.15)
+                            : Colors.white.withValues(alpha: 0.25)))),
                     Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                       Icon(icon, size: 26, color: iconFg),
                       const SizedBox(height: 4),
-                      Container(width: 20, height: 2, color: iconFg.withOpacity(0.4)),
+                      Container(width: 20, height: 2, color: iconFg.withValues(alpha: 0.4)),
                     ])),
                   ])),
                 Expanded(child: Padding(

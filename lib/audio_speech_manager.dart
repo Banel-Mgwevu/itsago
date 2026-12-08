@@ -1,4 +1,5 @@
-﻿import 'package:speech_to_text/speech_to_text.dart';
+import 'package:speech_to_text/speech_to_text.dart';
+import 'app_log.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -24,7 +25,7 @@ class AudioSpeechManager {
   late FlutterTts _flutterTts;
   late SpeechToText _speechToText;
   late AudioPlayer _audioPlayer;
-  bool _useGoogleTTS = true;
+  final bool _useGoogleTTS = true;
   bool _googleTTSAvailable = true;
   bool _speechAvailable   = false;
   bool _shouldBeListening = false;
@@ -39,7 +40,6 @@ class AudioSpeechManager {
   Timer? _speechMonitorTimer;
   Timer? _audioTimeoutTimer;
   bool _disposed = false;
-  String _lastTranscriptSnapshot = '';
 
   AudioSpeechManager({
     required this.onTTSComplete,
@@ -48,7 +48,7 @@ class AudioSpeechManager {
     required this.onSpeechStatusChange,
   }) {
     _audioPlayer = AudioPlayer();
-    print('Google Cloud TTS configured (voice: $_voiceName)');
+    appLog('Google Cloud TTS configured (voice: $_voiceName)');
   }
 
   // Public interface methods
@@ -60,19 +60,19 @@ class AudioSpeechManager {
   Future<void> speakQuestion(String question) async {
     stopListening();
     _ttsPlaying = true;
-    print('Speaking question: ${question.substring(0, question.length > 50 ? 50 : question.length)}...');
+    appLog('Speaking question: ${question.substring(0, question.length > 50 ? 50 : question.length)}...');
 
     bool ttsSuccessful = false;
 
     // Try Google Cloud TTS (Chirp 3 HD) first
     if (_useGoogleTTS && _googleTTSAvailable) {
       try {
-        print('Attempting Google Cloud TTS ($_voiceName)');
+        appLog('Attempting Google Cloud TTS ($_voiceName)');
         await _speakWithGoogle(question);
         ttsSuccessful = true;
-        print('Google Cloud TTS completed successfully');
+        appLog('Google Cloud TTS completed successfully');
       } catch (e) {
-        print('Google Cloud TTS failed: $e');
+        appLog('Google Cloud TTS failed: $e');
         _googleTTSAvailable = false; // Disable for this session
       }
     }
@@ -80,18 +80,18 @@ class AudioSpeechManager {
     // Fallback to on-device system TTS if Google Cloud TTS failed
     if (!ttsSuccessful) {
       try {
-        print('Using fallback system TTS');
+        appLog('Using fallback system TTS');
         await _speakWithFallback(question);
         ttsSuccessful = true;
-        print('Fallback TTS completed successfully');
+        appLog('Fallback TTS completed successfully');
       } catch (fallbackError) {
-        print('Fallback TTS also failed: $fallbackError');
+        appLog('Fallback TTS also failed: $fallbackError');
       }
     }
 
     // If both TTS methods fail, still continue the interview
     if (!ttsSuccessful) {
-      print('All TTS methods failed - continuing without audio');
+      appLog('All TTS methods failed - continuing without audio');
       onTTSComplete();
     }
   }
@@ -99,7 +99,7 @@ class AudioSpeechManager {
   Future<void> speakFaceWarning(String message) async {
     stopListening();
     try {
-      print('Playing face warning TTS: $message');
+      appLog('Playing face warning TTS: $message');
 
       _faceWarningTtsPlaying = true;
       bool ttsSuccessful = false;
@@ -109,7 +109,7 @@ class AudioSpeechManager {
           await _speakWithGoogle(message, isWarning: true);
           ttsSuccessful = true;
         } catch (e) {
-          print('Google Cloud TTS failed for face warning: $e');
+          appLog('Google Cloud TTS failed for face warning: $e');
           _googleTTSAvailable = false; // Disable for this session
         }
       }
@@ -125,15 +125,15 @@ class AudioSpeechManager {
       });
 
     } catch (e) {
-      print('Face warning TTS error: $e');
+      appLog('Face warning TTS error: $e');
       _faceWarningTtsPlaying = false;
     }
   }
 
   void startListening() {
-    print('ðŸŽ¤ startListening called (available=${_speechToText.isAvailable}, speechAvailable=$_speechAvailable)');
+    appLog('ðŸŽ¤ startListening called (available=${_speechToText.isAvailable}, speechAvailable=$_speechAvailable)');
     if (!_speechToText.isAvailable || !_speechAvailable) {
-      print('ðŸŽ¤ âŒ Cannot listen - speech recognition unavailable');
+      appLog('ðŸŽ¤ âŒ Cannot listen - speech recognition unavailable');
       return;
     }
     _shouldBeListening     = true;
@@ -146,7 +146,7 @@ class AudioSpeechManager {
   /// Use this when the mic needs to restart mid-answer (e.g. after a
   /// face-warning TTS) so the user's earlier words are kept.
   void resumeListening() {
-    print('ðŸŽ¤ resumeListening called');
+    appLog('ðŸŽ¤ resumeListening called');
     if (!_speechToText.isAvailable || !_speechAvailable) return;
     _shouldBeListening = true;
     _isRestarting      = false;
@@ -155,11 +155,11 @@ class AudioSpeechManager {
 
   void _doListen() {
     if (_disposed || !_shouldBeListening || _ttsPlaying || _isRestarting) {
-      print('ðŸŽ¤ _doListen blocked (disposed=$_disposed shouldListen=$_shouldBeListening ttsPlaying=$_ttsPlaying restarting=$_isRestarting)');
+      appLog('ðŸŽ¤ _doListen blocked (disposed=$_disposed shouldListen=$_shouldBeListening ttsPlaying=$_ttsPlaying restarting=$_isRestarting)');
       return;
     }
     if (_speechToText.isListening) {
-      print('ðŸŽ¤ _doListen skipped - already listening');
+      appLog('ðŸŽ¤ _doListen skipped - already listening');
       return;
     }
     _isRestarting = true;
@@ -170,37 +170,39 @@ class AudioSpeechManager {
       if (_disposed || !_shouldBeListening || _ttsPlaying) return;
       if (_speechToText.isListening) return;
       try {
-        print('ðŸŽ¤ Calling speech.listen() with locale en_ZA...');
+        appLog('ðŸŽ¤ Calling speech.listen() with locale en_ZA...');
         await _speechToText.listen(
           onResult: (result) {
-            print('ðŸŽ¤ Result: "${result.recognizedWords}" (final=${result.finalResult}, conf=${result.confidence})');
+            appLog('ðŸŽ¤ Result: "${result.recognizedWords}" (final=${result.finalResult}, conf=${result.confidence})');
             if (result.recognizedWords.isNotEmpty) {
               final words = result.recognizedWords.trim();
               if (result.finalResult) {
-                _accumulatedTranscript = (_accumulatedTranscript + ' ' + words).trim();
+                _accumulatedTranscript = ('$_accumulatedTranscript $words').trim();
                 onSpeechResult(_accumulatedTranscript, true);
               } else {
-                onSpeechResult((_accumulatedTranscript + ' ' + words).trim(), false);
+                onSpeechResult(('$_accumulatedTranscript $words').trim(), false);
               }
             }
           },
           onSoundLevelChange: (level) {
             // Log occasionally so we can confirm the mic is actually
             // receiving audio (level changes = mic is live).
-            if (level > 0.5) print('ðŸŽ¤ Sound level: ${level.toStringAsFixed(1)}');
+            if (level > 0.5) appLog('ðŸŽ¤ Sound level: ${level.toStringAsFixed(1)}');
           },
           listenFor: const Duration(seconds: 20),
           pauseFor:  const Duration(seconds: 20),
-          partialResults: true,
-          cancelOnError: false,
-          listenMode: ListenMode.dictation,
+          listenOptions: SpeechListenOptions(
+            partialResults: true,
+            cancelOnError: false,
+            listenMode: ListenMode.dictation,
+          ),
           localeId: 'en_ZA',
         );
-        print('ðŸŽ¤ âœ… speech.listen() started (isListening=${_speechToText.isListening})');
+        appLog('ðŸŽ¤ âœ… speech.listen() started (isListening=${_speechToText.isListening})');
       } catch (e) {
         // This exception was previously swallowed silently - if listen()
         // fails, this is the reason the mic never picks anything up.
-        print('ðŸŽ¤ âŒ speech.listen() FAILED: $e');
+        appLog('ðŸŽ¤ âŒ speech.listen() FAILED: $e');
       }
     });
   }
@@ -229,7 +231,7 @@ class AudioSpeechManager {
         .trim()
         .replaceAll(RegExp(r'\s+'), ' ');
 
-    print('Speaking with Google Cloud TTS: ${cleanText.length} characters');
+    appLog('Speaking with Google Cloud TTS: ${cleanText.length} characters');
 
     try {
       final result = await _functions.httpsCallable('synthesizeSpeech').call({
@@ -244,10 +246,10 @@ class AudioSpeechManager {
       }
 
       final audioBytes = base64Decode(audioBase64);
-      print('Google Cloud TTS response received (${audioBytes.length} bytes)');
+      appLog('Google Cloud TTS response received (${audioBytes.length} bytes)');
       await _playAudioFromBytes(audioBytes);
     } catch (e) {
-      print('Google Cloud TTS error: $e');
+      appLog('Google Cloud TTS error: $e');
       rethrow;
     }
   }
@@ -260,7 +262,7 @@ class AudioSpeechManager {
       final tempFile = File('${tempDir.path}/tts_audio_${DateTime.now().millisecondsSinceEpoch}.mp3');
       await tempFile.writeAsBytes(audioBytes);
       
-      print('ðŸ”Š Audio file saved: ${tempFile.path} (${audioBytes.length} bytes)');
+      appLog('ðŸ”Š Audio file saved: ${tempFile.path} (${audioBytes.length} bytes)');
       
       // Stop any currently playing audio
       await _audioPlayer.stop();
@@ -273,7 +275,7 @@ class AudioSpeechManager {
       completionSubscription = _audioPlayer.onPlayerComplete.listen((_) {
         if (playbackCompleted) return;
         playbackCompleted = true;
-        print('TTS playback completed');
+        appLog('TTS playback completed');
         _audioTimeoutTimer?.cancel(); // Real completion - kill the safety timeout
         _onTTSCompleteInternal();
         
@@ -283,42 +285,42 @@ class AudioSpeechManager {
         
         // Clean up temp file
         tempFile.delete().catchError((e) {
-          print('Warning: Could not delete temp file: $e');
+          appLog('Warning: Could not delete temp file: $e');
           return tempFile;
         });
       });
 
       // Set up state change callback for error handling
       stateSubscription = _audioPlayer.onPlayerStateChanged.listen((state) {
-        print('ðŸ”Š Audio player state: $state');
+        appLog('ðŸ”Š Audio player state: $state');
         if (state == PlayerState.stopped && completionSubscription != null) {
-          print('ðŸ”Š Audio player stopped unexpectedly');
+          appLog('ðŸ”Š Audio player stopped unexpectedly');
         }
       });
 
       // Play the audio
-      print('ðŸ”Š Starting audio playback...');
+      appLog('ðŸ”Š Starting audio playback...');
       await _audioPlayer.play(DeviceFileSource(tempFile.path));
-      print('ðŸ”Š Audio play command sent');
+      appLog('ðŸ”Š Audio play command sent');
       
       // Store timeout so dispose() can cancel it
       _audioTimeoutTimer?.cancel();
       _audioTimeoutTimer = Timer(const Duration(seconds: 30), () {
         if (!playbackCompleted) {
           playbackCompleted = true;
-          print('ðŸ”Š âš ï¸ Audio playback timeout - forcing completion');
+          appLog('ðŸ”Š âš ï¸ Audio playback timeout - forcing completion');
           completionSubscription?.cancel();
           stateSubscription?.cancel();
           _onTTSCompleteInternal();
           tempFile.delete().catchError((e) {
-            print('Warning: Could not delete temp file: $e');
+            appLog('Warning: Could not delete temp file: $e');
             return tempFile;
           });
         }
       });
       
     } catch (e) {
-      print('ðŸ”Š âŒ Error playing audio: $e');
+      appLog('ðŸ”Š âŒ Error playing audio: $e');
       // Still call completion to continue the flow
       _onTTSCompleteInternal();
       rethrow;
@@ -329,7 +331,7 @@ class AudioSpeechManager {
     if (_disposed) return;
     _ttsPlaying = false;
     if (!_faceWarningTtsPlaying) { // Only trigger countdown if not a face warning
-      print('ðŸ”Š TTS COMPLETION - CALLING CALLBACK');
+      appLog('ðŸ”Š TTS COMPLETION - CALLING CALLBACK');
       onTTSComplete();
     }
   }
@@ -346,19 +348,19 @@ class AudioSpeechManager {
     
     _flutterTts.setCompletionHandler(() {
       if (!_faceWarningTtsPlaying) { // Only trigger countdown if not a face warning
-        print('ðŸ”Š FALLBACK TTS COMPLETION HANDLER CALLED');
+        appLog('ðŸ”Š FALLBACK TTS COMPLETION HANDLER CALLED');
         onTTSComplete();
       }
     });
     
     _flutterTts.setErrorHandler((msg) {
       if (!_faceWarningTtsPlaying) { // Only trigger countdown if not a face warning
-        print('ðŸ”Š FALLBACK TTS ERROR: $msg - STARTING COUNTDOWN ANYWAY');
+        appLog('ðŸ”Š FALLBACK TTS ERROR: $msg - STARTING COUNTDOWN ANYWAY');
         onTTSComplete();
       }
     });
     
-    print('Fallback TTS configured successfully');
+    appLog('Fallback TTS configured successfully');
   }
 
   Future<void> _speakWithFallback(String text, {bool isWarning = false}) async {
@@ -382,8 +384,8 @@ class AudioSpeechManager {
       }
       
     } catch (e) {
-      print('âŒ Fallback TTS error: $e');
-      throw e;
+      appLog('âŒ Fallback TTS error: $e');
+      rethrow;
     }
   }
 
@@ -392,7 +394,7 @@ class AudioSpeechManager {
     _speechToText = SpeechToText();
     bool available = await _speechToText.initialize(
       onError: (val) {
-        print('Speech recognition error: ${val.errorMsg}');
+        appLog('Speech recognition error: ${val.errorMsg}');
         String errorMsg = val.errorMsg.toLowerCase();
         bool isSilenceError = errorMsg.contains('no match') ||
                              errorMsg.contains('no speech') ||
@@ -417,16 +419,16 @@ class AudioSpeechManager {
         }
 
         if (!isSilenceError) {
-          print('âš ï¸ Speech recognition technical error: ${val.errorMsg}');
+          appLog('âš ï¸ Speech recognition technical error: ${val.errorMsg}');
           onSpeechError(val.errorMsg);
         } else {
-          print('âœ… Filtered silence/network error: ${val.errorMsg}');
+          appLog('âœ… Filtered silence/network error: ${val.errorMsg}');
         }
         
-        print('ðŸ›¡ï¸ Speech error handled - recording continues normally');
+        appLog('ðŸ›¡ï¸ Speech error handled - recording continues normally');
       },
       onStatus: (val) {
-        print('ðŸŽ¤ Status: $val (shouldListen=$_shouldBeListening ttsPlaying=$_ttsPlaying)');
+        appLog('ðŸŽ¤ Status: $val (shouldListen=$_shouldBeListening ttsPlaying=$_ttsPlaying)');
         onSpeechStatusChange(val);
         if ((val == 'done' || val == 'notListening') &&
             _shouldBeListening && !_ttsPlaying && !_disposed) {
@@ -437,14 +439,14 @@ class AudioSpeechManager {
     );
     
     if (!available) {
-      print('Speech recognition not available');
+      appLog('Speech recognition not available');
       _speechAvailable = false;
     } else {
-      print('Speech recognition initialized successfully');
+      appLog('Speech recognition initialized successfully');
       _speechAvailable = true;
       
       var locales = await _speechToText.locales();
-      print('Available locales: ${locales.map((l) => l.localeId).toList()}');
+      appLog('Available locales: ${locales.map((l) => l.localeId).toList()}');
     }
   }
 

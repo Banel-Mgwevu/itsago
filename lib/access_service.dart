@@ -5,7 +5,7 @@ import 'subscription_service.dart';
 
 /// Single source of truth for "does this account need to pay for this?"
 ///
-/// Paid features (R80/month subscription): video interviews (normal and
+/// Paid features (Premium subscription): video interviews (normal and
 /// job specific), CV downloads/sharing, and the AI Coach.
 ///
 /// All paywall settings live in this file as plain constants.

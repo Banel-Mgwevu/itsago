@@ -81,7 +81,7 @@ Future<bool> showPOPIAConsentDialog(BuildContext context) async {
 
               Container(
                 padding: const EdgeInsets.all(10),
-                color: AppColors.blue.withOpacity(0.06),
+                color: AppColors.blue.withValues(alpha: 0.06),
                 child: Text(
                   'Responsible party: ITSAGO (Pty) Ltd\n'
                   'Processing basis: Explicit consent',
@@ -105,7 +105,7 @@ Future<bool> showPOPIAConsentDialog(BuildContext context) async {
             Expanded(flex: 2, child: GestureDetector(
               onTap: () async {
                 await CVStorageService.recordConsent();
-                Navigator.pop(dlg, true);
+                if (dlg.mounted) Navigator.pop(dlg, true);
               },
               child: Container(height: 46,
                 decoration: const BoxDecoration(

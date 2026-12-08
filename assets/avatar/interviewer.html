@@ -1,0 +1,175 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #0E0F16; overflow: hidden; }
+  /* Rounded here, not in Flutter: clipping a native video view in
+     Flutter costs frames on Android. The page background matches the
+     app around the tile, so the corners read as a rounded call tile. */
+  #persona { position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; background: #1A1C2A; border-radius: 18px; }
+</style>
+</head>
+<body>
+<video id="persona" autoplay playsinline></video>
+<!-- The Anam SDK (UMD build, bundled with the app) is inlined here by
+     AvatarInterviewer before the page loads. -->
+<script>/*__ANAM_SDK__*/</script>
+<script>
+(function () {
+  // ── Bridge to Flutter ──────────────────────────────────────────
+  function post(type, extra) {
+    var msg = Object.assign({ type: type }, extra || {});
+    try { ItsagoBridge.postMessage(JSON.stringify(msg)); } catch (_) {}
+  }
+  function log(m) { post('log', { message: String(m) }); }
+
+  var client = null;
+  var ready = false;
+
+  // ── "Has she finished speaking?" ───────────────────────────────
+  // Anam has no event for the end of a talk() command, so we listen to
+  // the avatar's own audio: once she has started talking, ~1.1 s of
+  // silence means the sentence is done. A word-count estimate is the
+  // backstop if the audio can't be measured on this device.
+  var analyser = null, levelBuf = null, audioCtx = null;
+  var current = null; // {id, startedAt, heardVoice, lastVoiceAt, estimateMs}
+
+  function attachAnalyser(stream) {
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new Ctx();
+      var src = audioCtx.createMediaStreamSource(stream);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 512;
+      levelBuf = new Uint8Array(analyser.fftSize);
+      src.connect(analyser); // not to destination - the <video> plays it
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      log('audio analyser attached');
+    } catch (e) {
+      analyser = null;
+      log('analyser unavailable: ' + e);
+    }
+  }
+
+  function level() {
+    if (!analyser) return -1;
+    analyser.getByteTimeDomainData(levelBuf);
+    var sum = 0;
+    for (var i = 0; i < levelBuf.length; i++) {
+      var v = (levelBuf[i] - 128) / 128;
+      sum += v * v;
+    }
+    return Math.sqrt(sum / levelBuf.length); // RMS 0..1
+  }
+
+  var VOICE = 0.02, SILENCE_MS = 1100, NO_VOICE_GIVEUP_MS = 5000;
+
+  function finish(reason) {
+    if (!current) return;
+    var id = current.id;
+    current = null;
+    post('speechEnd', { id: id, reason: reason });
+  }
+
+  setInterval(function () {
+    if (!current) return;
+    var now = Date.now();
+    var elapsed = now - current.startedAt;
+    var lv = level();
+    if (lv >= 0) {
+      if (lv > VOICE) {
+        if (!current.heardVoice) post('speechStart', { id: current.id });
+        current.heardVoice = true;
+        current.lastVoiceAt = now;
+      }
+      if (current.heardVoice && now - current.lastVoiceAt > SILENCE_MS &&
+          elapsed > current.estimateMs * 0.5) {
+        return finish('silence');
+      }
+      if (!current.heardVoice && elapsed > NO_VOICE_GIVEUP_MS &&
+          elapsed > current.estimateMs) {
+        return finish('no-voice');
+      }
+    } else if (elapsed > current.estimateMs) {
+      return finish('estimate');
+    }
+    // Hard cap - never leave the interview waiting on her.
+    if (elapsed > current.estimateMs * 1.8 + 3000) finish('cap');
+  }, 100);
+
+  function estimateMs(text) {
+    var words = text.trim().split(/\s+/).length;
+    return Math.round(words / 2.6 * 1000) + 1200; // ~155 wpm + lead-in
+  }
+
+  // ── API used by Flutter ────────────────────────────────────────
+  window.itsago = {
+    start: function (sessionToken) {
+      try {
+        var sdk = window.anam;
+        client = sdk.createClient(sessionToken, {
+          // The app's own recorder owns the microphone for answers.
+          disableInputAudio: true,
+        });
+        // Event values equal their names in the SDK's AnamEvent enum.
+        var E = sdk.AnamEvent || {
+          AUDIO_STREAM_STARTED: 'AUDIO_STREAM_STARTED',
+          VIDEO_PLAY_STARTED: 'VIDEO_PLAY_STARTED',
+          CONNECTION_CLOSED: 'CONNECTION_CLOSED',
+          SERVER_WARNING: 'SERVER_WARNING',
+        };
+        client.addListener(E.AUDIO_STREAM_STARTED, function (s) { attachAnalyser(s); });
+        client.addListener(E.VIDEO_PLAY_STARTED, function () {
+          ready = true;
+          post('ready');
+        });
+        client.addListener(E.CONNECTION_CLOSED, function (reason, details) {
+          ready = false;
+          if (current) finish('closed');
+          post('closed', { reason: String(reason), details: String(details || '') });
+        });
+        client.addListener(E.SERVER_WARNING, function (m) { log('server warning: ' + m); });
+        client.streamToVideoElement('persona').catch(function (e) {
+          post('error', { message: 'stream failed: ' + (e && e.message || e) });
+        });
+      } catch (e) {
+        post('error', { message: 'start failed: ' + (e && e.message || e) });
+      }
+    },
+
+    say: function (text, id) {
+      if (!client || !ready) { post('speechEnd', { id: id, reason: 'not-ready' }); return; }
+      if (current) finish('superseded');
+      current = { id: id, startedAt: Date.now(), heardVoice: false,
+                  lastVoiceAt: 0, estimateMs: estimateMs(text) };
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+      client.talk(text).catch(function (e) {
+        log('talk failed: ' + (e && e.message || e));
+        if (current && current.id === id) {
+          current = null;
+          post('speechError', { id: id, message: String(e && e.message || e) });
+        }
+      });
+    },
+
+    hush: function () {
+      try { if (client) client.interruptPersona(); } catch (_) {}
+      if (current) finish('hushed');
+    },
+
+    stop: function () {
+      ready = false;
+      try { if (client) client.stopStreaming(); } catch (_) {}
+      client = null;
+    },
+  };
+
+  post('loaded');
+})();
+</script>
+</body>
+</html>

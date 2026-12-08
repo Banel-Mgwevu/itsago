@@ -1,8 +1,7 @@
-﻿import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'review_service.dart';
 import 'package:camera/camera.dart';
 import 'app_theme.dart';
+import 'avatar_interviewer.dart';
 import 'completion_screen.dart';
 import 'interview_manager.dart';
 
@@ -10,11 +9,10 @@ class InterviewScreen extends StatefulWidget {
   final List<CameraDescription> cameras;
   final List<String> questions;
   final String company;
-  final String apiKey;
   final String interviewStyle;
   const InterviewScreen({super.key,
     required this.cameras, required this.questions,
-    required this.company,  required this.apiKey,
+    required this.company,
     this.interviewStyle = 'friendly'});
   @override
   State<InterviewScreen> createState() => _InterviewScreenState();
@@ -30,7 +28,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
   int    _recDuration = 0;
   bool   _showQuestion = true, _showCamera = false;
   bool   _isExiting = false;
-  int    _countdown = 5;
+  int    _countdown = InterviewManager.questionCountdownSeconds;
   bool   _countdownPaused = false, _cameraReady = false;
   bool   _showFinalCountdown = false; int _finalCountdown = 3;
   bool   _ttsCompleted = false, _canRecord = false;
@@ -41,27 +39,37 @@ class _InterviewScreenState extends State<InterviewScreen> {
   List<String> _fillers = [];
   double _cardOpacity = 1.0;
   bool   _isSpeaking = false;
-  bool   _finishingUp = false;
+  int    _autoFinishIn = 0;
   bool   _faceDetected = false, _showFaceWarning = false;
   String _coachingTip    = '';
   String _midCoachingMsg = '';
   String _currentAdaptedQ = '';
-  String _lizzysReaction = '';
   bool   _showReview     = false;
-  Map<String, dynamic> _reviewData = {};
 
+  // Live video interviewer
+  AvatarInterviewer? _avatar;
+  bool _avatarMode  = false; // she's on the call
+  bool _connecting  = false; // waiting room while she joins
+  bool _captions    = true;
+  double _wrapUp    = 0; // 0..1 "moving on" after they go quiet
 
   @override
   void initState() {
     super.initState();
+    if (AvatarInterviewer.enabled) {
+      _avatar = AvatarInterviewer(questionCount: widget.questions.length);
+      _avatar!.state.addListener(_onAvatarState);
+    }
     _mgr = InterviewManager(
+      avatar: _avatar,
       cameras: widget.cameras, questions: widget.questions,
-      company: widget.company, apiKey: widget.apiKey,
+      company: widget.company,
       onStateUpdate: _onState,
       onNavigateToCompletion: _onComplete,
       interviewStyle: widget.interviewStyle,
       onEarlyStopAttempt: (msg) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(msg, style: const TextStyle(
               fontWeight: FontWeight.w700, color: Colors.white)),
@@ -69,12 +77,77 @@ class _InterviewScreenState extends State<InterviewScreen> {
             behavior: SnackBarBehavior.floating,
             shape: const RoundedRectangleBorder(),
             duration: const Duration(seconds: 2)));
+        }
       });
+
+    if (_avatar == null) {
+      _mgr.startQuestionFlow();
+      return;
+    }
+    // Waiting room: camera/mic warm up while the interviewer joins.
+    _connecting = true;
+    _mgr.warmUp();
+    _avatar!.connect().then((ok) {
+      if (!mounted || !_connecting) return; // skipped already
+      setState(() { _connecting = false; _avatarMode = ok; });
+      _mgr.startQuestionFlow();
+      _showAllowanceNote(ok);
+    });
+  }
+
+  /// Video interviews are a monthly allowance - say when it's used up
+  /// (this one runs in voice mode) or when this is the last one.
+  void _showAllowanceNote(bool live) {
+    final a = _avatar;
+    if (a == null) return;
+    String? msg;
+    if (!live && a.monthlyLimitReached) {
+      final n = a.monthlyLimit;
+      msg = 'You\'ve used your ${n != null ? '$n ' : ''}video interviews this '
+          'month, so this one is in voice mode. They reset on the 1st.';
+    } else if (live && a.monthlyLimit != null &&
+        a.monthlyUsed != null && a.monthlyUsed! >= a.monthlyLimit!) {
+      msg = 'This is your last video interview this month.';
+    }
+    if (msg == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg, style: const TextStyle(
+        fontWeight: FontWeight.w700, color: Colors.white)),
+      backgroundColor: const Color(0xFF1A1C2A),
+      behavior: SnackBarBehavior.floating,
+      duration: const Duration(seconds: 4)));
+  }
+
+  /// "Continue without video" in the waiting room.
+  void _skipAvatar() {
+    if (!_connecting) return;
+    _avatar?.end();
+    setState(() { _connecting = false; _avatarMode = false; });
     _mgr.startQuestionFlow();
   }
 
+  void _onAvatarState() {
+    final s = _avatar?.state.value;
+    // She dropped mid-interview - switch to the normal camera layout; the
+    // manager carries on with the voice interviewer.
+    if (_avatarMode && (s == AvatarState.failed) && mounted) {
+      setState(() => _avatarMode = false);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Video interviewer disconnected - continuing with voice.',
+          style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white)),
+        backgroundColor: Color(0xFF1A1C2A),
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: 3)));
+    }
+  }
+
   @override
-  void dispose() { _mgr.dispose(); super.dispose(); }
+  void dispose() {
+    _avatar?.state.removeListener(_onAvatarState);
+    _mgr.dispose();
+    _avatar?.dispose();
+    super.dispose();
+  }
 
   void _onState(Map<String, dynamic> s) {
     if (!mounted) return;
@@ -102,15 +175,14 @@ class _InterviewScreenState extends State<InterviewScreen> {
       _fillers        = (s['fillerWords'] as List?)?.cast<String>() ?? _fillers;
       _cardOpacity    = (s['analysisCardsOpacity'] as num?)?.toDouble() ?? _cardOpacity;
       _isSpeaking     = s['isSpeaking']                ?? _isSpeaking;
-      _finishingUp    = s['finishingUp']               ?? _finishingUp;
+      _autoFinishIn   = s['autoFinishIn'] as int?    ?? _autoFinishIn;
+      _wrapUp         = (s['wrapUp'] as num?)?.toDouble() ?? _wrapUp;
       _faceDetected   = s['faceDetected']              ?? _faceDetected;
       _showFaceWarning  = s['showingFaceWarning']      ?? _showFaceWarning;
       _coachingTip    = s['coachingTip']  as String?  ?? _coachingTip;
       _midCoachingMsg = s['midCoachingMsg'] as String? ?? _midCoachingMsg;
       _showReview     = s['showQuestionReview']          ?? _showReview;
-      if (s['reviewData'] != null) _reviewData = Map<String, dynamic>.from(s['reviewData']);
       _currentAdaptedQ = s['currentAdaptedQuestion'] as String? ?? _currentAdaptedQ;
-      if (s.containsKey('lizzysReaction')) _lizzysReaction = s['lizzysReaction'] as String? ?? '';
 
     });
   }
@@ -118,27 +190,33 @@ class _InterviewScreenState extends State<InterviewScreen> {
   void _onComplete(List<Map<String, dynamic>> results) {
     Navigator.of(context).pushReplacement(MaterialPageRoute(
       builder: (_) => CompletionScreen(
-        allResults: results, company: widget.company)));
+        allResults: results, company: widget.company,
+        reviewsDone: _mgr.reviewsDone,
+        resultsChanged: _mgr.resultsVersion)));
   }
 
-  Future<bool> _onWillPop() async {
-    _mgr.pauseInterviewTimer(true);
-    final result = await _exitDialog() ?? false;
-    if (result) {
-      setState(() => _isExiting = true);
-      await _mgr.fillRemainingWithZero();
-      return true;
-    }
-    _mgr.pauseInterviewTimer(false);
-    return false;
-  }
-
-  // On-screen exit (iPhone has no system back button, and WillPopScope also
-  // turns off the iOS swipe-back gesture). Same flow as Android back.
+  /// Exit flow for both the on-screen X (iPhone has no back button) and
+  /// Android back. On confirm, fillRemainingWithZero() replaces this screen
+  /// with the results screen itself - nothing else may pop afterwards, or
+  /// it would close the results (people who left early never saw them).
   Future<void> _exitTapped() async {
     if (_isExiting) return;
-    final leave = await _onWillPop();
-    if (leave && mounted) Navigator.of(context).maybePop();
+    if (_connecting) {
+      // Nothing answered yet - just leave.
+      _connecting = false;
+      _avatar?.end();
+      Navigator.of(context).pop();
+      return;
+    }
+    _mgr.pauseInterviewTimer(true);
+    final leave = await _exitDialog() ?? false;
+    if (!leave) {
+      _mgr.pauseInterviewTimer(false);
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _isExiting = true);
+    await _mgr.fillRemainingWithZero();
   }
 
   Widget _exitButton() => Semantics(
@@ -152,13 +230,403 @@ class _InterviewScreenState extends State<InterviewScreen> {
           color: AppColors.ink, size: 20))));
 
   @override
-  Widget build(BuildContext context) => WillPopScope(
-    onWillPop: _onWillPop,
+  Widget build(BuildContext context) => PopScope(
+    // Never pop directly - back always goes through the exit dialog.
+    canPop: false,
+    onPopInvokedWithResult: (didPop, _) { if (!didPop) _exitTapped(); },
     child: _isExiting
          ? _loadingScreen(label: 'FINISHING UP YOUR\nLAST ANSWER...')
+         : _connecting  ? _waitingRoom()
+         : _avatarMode && _showCamera ? _callScreen()
          : _showQuestion ? _questionScreen()
          : _showCamera  ? _cameraScreen()
          : _loadingScreen());
+
+  // ── VIDEO INTERVIEWER ──────────────────────────────────
+
+  // Keeps the same avatar video alive from the waiting room into the call.
+  final GlobalKey _avatarKey = GlobalKey();
+
+  Widget _avatarVideo() => AvatarView(key: _avatarKey, avatar: _avatar!);
+
+  String get _interviewerName => _avatar?.name ?? 'Lizzy';
+
+  String get _questionText => _currentAdaptedQ.isNotEmpty
+      ? _currentAdaptedQ : widget.questions[_qIdx];
+
+  /// Your own camera as a rounded call tile. The ring turns blue while
+  /// you're talking (like a video call) and red if your face is out of view.
+  Widget _selfView({double width = 104, bool big = false}) {
+    final aspect = _mgr.cameraAspectRatio; // landscape sensor ratio
+    final height = width * 4 / 3;
+    final warn = _showFaceWarning;
+    final talking = _isRecording && _isSpeaking;
+    final ring = warn ? AppColors.red : talking ? AppColors.blue : Colors.white;
+    final radius = BorderRadius.circular(big ? 18 : 14);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      width: width, height: height,
+      decoration: BoxDecoration(
+        color: const Color(0xFF1A1C2A),
+        borderRadius: radius,
+        border: Border.all(color: ring, width: talking || warn ? 3 : 2),
+        boxShadow: const [AppShadows.hard3]),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(big ? 15 : 11),
+        child: Stack(children: [
+          Positioned.fill(child: _cameraReady
+            ? FittedBox(fit: BoxFit.cover, clipBehavior: Clip.hardEdge,
+                child: SizedBox(width: width, height: width * aspect,
+                  child: _mgr.getCameraPreview()))
+            : const Center(child: Icon(Icons.videocam_off_rounded,
+                color: Colors.white54, size: 22))),
+          Positioned(left: 6, bottom: 6,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: warn ? AppColors.red : Colors.black.withValues(alpha: 0.6),
+                borderRadius: BorderRadius.circular(6)),
+              child: Text(warn ? 'MOVE INTO VIEW' : 'You',
+                style: AppText.label.copyWith(color: Colors.white, fontSize: 9)))),
+        ])));
+  }
+
+  /// Waiting room - shown while the interviewer joins the call.
+  Widget _waitingRoom() => Scaffold(
+    backgroundColor: const Color(0xFF0E0F16),
+    body: Stack(children: [
+      // Mounted (and painted) now so the video can start, but covered
+      // until she's live.
+      Positioned.fill(child: _avatarVideo()),
+      const Positioned.fill(child: ColoredBox(color: Color(0xFF0E0F16))),
+      SafeArea(child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(children: [
+          Row(children: [
+            AppWidgets.badge('INTERVIEW ROOM', bg: AppColors.amber, fg: AppColors.ink),
+            const Spacer(),
+            _exitButton(),
+          ]),
+          const Spacer(),
+          _selfView(width: 168, big: true),
+          const SizedBox(height: 28),
+          const SizedBox(width: 34, height: 34,
+            child: CircularProgressIndicator(color: AppColors.amber, strokeWidth: 3)),
+          const SizedBox(height: 18),
+          Text('YOUR INTERVIEWER IS JOINING...',
+            style: AppText.title.copyWith(color: Colors.white, letterSpacing: 1.5),
+            textAlign: TextAlign.center),
+          const SizedBox(height: 10),
+          Text(
+            widget.company.trim().isNotEmpty
+              ? 'Interview with ${widget.company.trim()} · '
+                '${widget.questions.length} questions'
+              : '${widget.questions.length} questions',
+            style: AppText.caption.copyWith(color: AppColors.amber),
+            textAlign: TextAlign.center),
+          const SizedBox(height: 22),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              border: Border.all(color: Colors.white24, width: 1.5)),
+            child: Column(children: [
+              _tipRow(Icons.face_rounded, 'Sit up, face the camera, keep your head in the tile above'),
+              const SizedBox(height: 8),
+              _tipRow(Icons.volume_up_rounded, 'Turn your volume up - she will ask the questions out loud'),
+              const SizedBox(height: 8),
+              _tipRow(Icons.mic_rounded, 'Answer when she finishes - you\'ll see YOUR TURN'),
+            ])),
+          const Spacer(),
+          TextButton(
+            onPressed: _skipAvatar,
+            child: Text('CONTINUE WITHOUT VIDEO INTERVIEWER',
+              style: AppText.label.copyWith(
+                color: Colors.white70, fontSize: 10,
+                decoration: TextDecoration.underline,
+                decorationColor: Colors.white70))),
+        ]))),
+    ]));
+
+  Widget _tipRow(IconData icon, String text) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start, children: [
+    Icon(icon, color: AppColors.amber, size: 16),
+    const SizedBox(width: 10),
+    Expanded(child: Text(text,
+      style: AppText.caption.copyWith(color: Colors.white, height: 1.35))),
+  ]);
+
+  // Call look: a video-call layout in ITSAGO's style - rounded tiles and
+  // round controls like a meeting app, with the app's bold borders, hard
+  // shadows and amber/blue/red accents.
+  static const Color _callBg   = Color(0xFF0E0F16);
+  static const Color _callTile = Color(0xFF1A1C2A);
+
+  DateTime? _callStartedAt;
+
+  /// The interview itself, laid out like a video call.
+  Widget _callScreen() {
+    _callStartedAt ??= DateTime.now();
+    final pad = MediaQuery.of(context).padding;
+    return Scaffold(
+      backgroundColor: _callBg,
+      body: Padding(
+        padding: EdgeInsets.only(top: pad.top, bottom: pad.bottom),
+        child: Column(children: [
+          _callTopBar(),
+          Expanded(child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
+            child: _interviewerTile())),
+          _wrapUpBar(),
+          _callControls(),
+        ])));
+  }
+
+  Widget _callTopBar() => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 10, 12, 8),
+    child: Row(children: [
+      Expanded(child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min, children: [
+        Text(
+          widget.company.trim().isNotEmpty
+            ? '${widget.company.trim()} interview'
+            : 'Job interview',
+          maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: AppText.title.copyWith(color: Colors.white, fontSize: 16)),
+        const SizedBox(height: 2),
+        Row(children: [
+          Container(width: 7, height: 7,
+            decoration: const BoxDecoration(
+              color: AppColors.red, shape: BoxShape.circle)),
+          const SizedBox(width: 6),
+          StreamBuilder<int>(
+            stream: Stream.periodic(const Duration(seconds: 1), (i) => i),
+            builder: (_, __) {
+              final s = DateTime.now().difference(_callStartedAt!).inSeconds;
+              return Text('Live · ${_fmt(s)}',
+                style: AppText.caption.copyWith(color: Colors.white70, fontSize: 12));
+            }),
+        ]),
+      ])),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: AppColors.amber,
+          borderRadius: BorderRadius.circular(20),
+          border: AppBorders.ink2),
+        child: Text('Question ${_qIdx + 1} of ${widget.questions.length}',
+          style: AppText.label.copyWith(color: AppColors.ink, fontSize: 10))),
+    ]));
+
+  Widget _interviewerTile() => ValueListenableBuilder<bool>(
+    valueListenable: _avatar!.speaking,
+    builder: (_, herTurn, __) {
+      return Stack(children: [
+        // Her video. Rounded corners come from the page itself.
+        Positioned.fill(child: RepaintBoundary(child: _avatarVideo())),
+
+        // Speaking ring (drawn over the video, transparent inside).
+        Positioned.fill(child: IgnorePointer(child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: herTurn ? AppColors.amber : Colors.white.withValues(alpha: 0.12),
+              width: herTurn ? 3 : 1.5))))),
+
+        // Sound bars while she talks, top right (like a call app).
+        if (herTurn)
+          Positioned(top: 12, right: 12, child: _soundBadge(AppColors.amber)),
+
+        // Name tag
+        Positioned(left: 12, top: 12,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.55),
+              borderRadius: BorderRadius.circular(8)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Text(_interviewerName,
+                style: AppText.label.copyWith(color: Colors.white, fontSize: 11)),
+              const SizedBox(width: 6),
+              Text('Interviewer',
+                style: AppText.caption.copyWith(color: AppColors.amber, fontSize: 11)),
+            ]))),
+
+        // You, floating in the corner
+        Positioned(right: 12, bottom: 12, child: _selfView(width: 96)),
+
+        // Captions (bottom left, beside your tile)
+        if (_captions)
+          Positioned(left: 12, right: 120, bottom: 12, child: _captionBox(herTurn)),
+
+        // Mid-answer nudge
+        if (_midCoachingMsg.isNotEmpty)
+          Positioned(top: 56, left: 12, right: 12,
+            child: IgnorePointer(child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.ink.withValues(alpha: 0.92),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.amber, width: 2)),
+              child: Row(children: [
+                const Icon(Icons.tips_and_updates_rounded,
+                  color: AppColors.amber, size: 18),
+                const SizedBox(width: 10),
+                Expanded(child: Text(_midCoachingMsg,
+                  style: AppText.title.copyWith(
+                    color: Colors.white, fontSize: 13, height: 1.4))),
+              ])))),
+
+        // Last seconds of the 2-minute limit
+        if (_showFinalCountdown && _isRecording &&
+            _recDuration >= InterviewManager.maxAnswerSeconds - 3)
+          Positioned(left: 12, top: 56,
+            child: _countdownWidget(_finalCountdown, AppColors.red, 'TIME')),
+      ]);
+    });
+
+  Widget _soundBadge(Color color) => Container(
+    width: 34, height: 34,
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle,
+      border: AppBorders.ink2),
+    child: const Icon(Icons.graphic_eq_rounded, color: AppColors.ink, size: 20));
+
+  Widget _captionBox(bool herTurn) {
+    final yourTurn = _isRecording;
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 200),
+      child: Container(
+        key: ValueKey('cap$_qIdx$yourTurn'),
+        padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.62),
+          borderRadius: BorderRadius.circular(12)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min, children: [
+          Text(yourTurn ? 'QUESTION' : _interviewerName.toUpperCase(),
+            style: AppText.label.copyWith(
+              color: yourTurn ? Colors.white60 : AppColors.amber, fontSize: 9)),
+          const SizedBox(height: 4),
+          Text(_questionText,
+            maxLines: 5, overflow: TextOverflow.ellipsis,
+            style: AppText.body.copyWith(
+              color: Colors.white, fontSize: 14, height: 1.4)),
+        ])));
+  }
+
+  /// "Wrapping up" - they've gone quiet after answering; the bar fills
+  /// and the interview moves on unless they keep talking.
+  Widget _wrapUpBar() {
+    final show = _isRecording && _wrapUp > 0;
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 180),
+      child: !show ? const SizedBox(width: double.infinity) : Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            const Icon(Icons.check_circle_rounded, color: AppColors.amber, size: 15),
+            const SizedBox(width: 6),
+            Expanded(child: Text('Got it - moving on. Keep talking to add more.',
+              style: AppText.caption.copyWith(color: Colors.white, fontSize: 12))),
+          ]),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: LinearProgressIndicator(
+              value: _wrapUp, minHeight: 4,
+              backgroundColor: Colors.white12,
+              valueColor: const AlwaysStoppedAnimation(AppColors.amber))),
+        ])));
+  }
+
+  /// Round call controls + whose turn it is.
+  Widget _callControls() => ValueListenableBuilder<bool>(
+    valueListenable: _avatar!.speaking,
+    builder: (_, herTurn, __) {
+      final String status;
+      if (_isRecording) {
+        status = _isSpeaking
+          ? 'Your turn · listening'
+          : _voiceHeard ? 'Your turn · take your time'
+          : 'Your turn · answer when you\'re ready';
+      } else if (herTurn || !_ttsCompleted) {
+        status = '$_interviewerName is speaking';
+      } else {
+        status = 'Connecting...';
+      }
+      return Container(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+        decoration: const BoxDecoration(
+          color: _callTile,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(status,
+            style: AppText.label.copyWith(
+              color: _isRecording ? AppColors.blue : Colors.white70, fontSize: 11)),
+          const SizedBox(height: 12),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+            // Mic: shows your mic is live and when it hears you.
+            _roundButton(
+              icon: _isRecording
+                ? (_isSpeaking ? Icons.graphic_eq_rounded : Icons.mic_rounded)
+                : Icons.mic_none_rounded,
+              bg: _isRecording && _isSpeaking ? AppColors.blue
+                : _isRecording ? Colors.white : const Color(0xFF2A2D3E),
+              fg: _isRecording && !_isSpeaking ? AppColors.ink : Colors.white,
+              label: _isRecording ? 'Mic on' : 'Mic',
+              onTap: null),
+            _roundButton(
+              icon: Icons.closed_caption_rounded,
+              bg: _captions ? AppColors.amber : const Color(0xFF2A2D3E),
+              fg: _captions ? AppColors.ink : Colors.white,
+              label: 'Captions',
+              onTap: () => setState(() => _captions = !_captions)),
+            // Optional: finish now instead of waiting for the pause.
+            _roundButton(
+              icon: Icons.check_rounded,
+              bg: _isRecording ? Colors.white : const Color(0xFF2A2D3E),
+              fg: _isRecording ? AppColors.ink : Colors.white38,
+              label: 'Done',
+              onTap: _isRecording ? () => _mgr.stopRecording() : null),
+            // Hang up
+            _roundButton(
+              icon: Icons.call_end_rounded,
+              bg: AppColors.red, fg: Colors.white,
+              label: 'Leave', wide: true,
+              onTap: _exitTapped),
+          ]),
+        ]));
+    });
+
+  bool get _voiceHeard => _recDuration > 0 && _isRecording && !_showSpeakPrompt;
+
+  Widget _roundButton({
+    required IconData icon,
+    required Color bg,
+    required Color fg,
+    required String label,
+    required VoidCallback? onTap,
+    bool wide = false,
+  }) => Semantics(
+    button: onTap != null, label: label,
+    child: GestureDetector(
+      onTap: onTap,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          width: wide ? 72 : 54, height: 54,
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(27),
+            border: AppBorders.ink2,
+            boxShadow: const [AppShadows.hard3]),
+          child: Icon(icon, color: fg, size: 24)),
+        const SizedBox(height: 6),
+        Text(label, style: AppText.caption.copyWith(
+          color: Colors.white70, fontSize: 11)),
+      ])));
 
   // ── QUESTION SCREEN ────────────────────────────────────
   Widget _questionScreen() => Scaffold(
@@ -334,7 +802,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
               margin: const EdgeInsets.symmetric(horizontal: 32),
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: AppColors.ink.withOpacity(0.88),
+                color: AppColors.ink.withValues(alpha: 0.88),
                 border: Border.all(color: AppColors.amber, width: 2),
                 boxShadow: const [AppShadows.hard4]),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -352,7 +820,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
             padding: EdgeInsets.only(
               top: MediaQuery.of(context).padding.top + 12,
               left: 14, right: 14, bottom: 14),
-            color: Colors.black.withOpacity(0.75),
+            color: Colors.black.withValues(alpha: 0.75),
             child: Column(children: [
               Row(children: [
                 Container(width: 36, height: 36,
@@ -389,7 +857,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   border: Border.all(
-                    color: Colors.white.withOpacity(0.3), width: 1)),
+                    color: Colors.white.withValues(alpha: 0.3), width: 1)),
                 child: Text(_currentAdaptedQ.isNotEmpty ? _currentAdaptedQ : widget.questions[_qIdx],
                   style: AppText.caption.copyWith(
                     color: Colors.white, height: 1.4, fontSize: 12),
@@ -405,7 +873,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
               duration: const Duration(milliseconds: 250),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
-                color: _isSpeaking ? AppColors.blue : Colors.black.withOpacity(0.6),
+                color: _isSpeaking ? AppColors.blue : Colors.black.withValues(alpha: 0.6),
                 border: Border.all(color: Colors.white, width: 1.5)),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(_isSpeaking ? Icons.graphic_eq_rounded : Icons.mic_none_rounded,
@@ -422,7 +890,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
             child: Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: AppColors.blue.withOpacity(0.92),
+                color: AppColors.blue.withValues(alpha: 0.92),
                 border: Border.all(color: Colors.white, width: 1.5),
                 boxShadow: const [AppShadows.hard4]),
               child: Row(
@@ -441,7 +909,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
             child: Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: AppColors.ink.withOpacity(0.88),
+                color: AppColors.ink.withValues(alpha: 0.88),
                 border: Border.all(color: AppColors.amber, width: 1.5)),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -470,7 +938,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
         Positioned(bottom: 0, left: 0, right: 0,
           child: Container(
             padding: EdgeInsets.fromLTRB(16, 14, 16, 24 + MediaQuery.of(context).padding.bottom),
-            color: Colors.black.withOpacity(0.8),
+            color: Colors.black.withValues(alpha: 0.8),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               if (_isRecording) ...[
                 GestureDetector(
@@ -491,7 +959,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       border: Border.all(
-                        color: AppColors.blue.withOpacity(0.6), width: 1.5)),
+                        color: AppColors.blue.withValues(alpha: 0.6), width: 1.5)),
                     child: Column(children: [
                       Row(mainAxisAlignment: MainAxisAlignment.center,
                         children: [
@@ -512,209 +980,48 @@ class _InterviewScreenState extends State<InterviewScreen> {
               ],
             ]))),
 
-        // Waiting for the last answers to be transcribed and scored
-        if (_finishingUp)
-          Positioned.fill(child: Container(
-            color: AppColors.ink,
-            child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const SizedBox(width: 36, height: 36,
-                child: CircularProgressIndicator(color: AppColors.amber, strokeWidth: 3)),
-              const SizedBox(height: 20),
-              Text('SCORING YOUR ANSWERS',
-                style: AppText.title.copyWith(color: Colors.white, letterSpacing: 2)),
-              const SizedBox(height: 8),
-              Text('This can take up to a minute',
-                style: AppText.caption.copyWith(color: AppColors.amber)),
-            ])))),
+        // They've gone quiet after answering - moving on automatically
+        // unless they keep talking (or they can tap COMPLETE ANSWER now).
+        if (_autoFinishIn > 0 && _isRecording)
+          Positioned(left: 16, right: 16,
+            bottom: 110 + MediaQuery.of(context).padding.bottom,
+            child: IgnorePointer(child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.ink.withValues(alpha: 0.9),
+                border: Border.all(color: AppColors.amber, width: 1.5),
+                boxShadow: const [AppShadows.hard4]),
+              child: Row(children: [
+                Container(width: 36, height: 36,
+                  decoration: BoxDecoration(
+                    color: AppColors.amber, border: AppBorders.ink2),
+                  child: Center(child: Text('$_autoFinishIn',
+                    style: AppText.title.copyWith(color: AppColors.ink)))),
+                const SizedBox(width: 12),
+                Expanded(child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min, children: [
+                  Text('ALL DONE? MOVING ON IN $_autoFinishIn',
+                    style: AppText.label.copyWith(
+                      color: Colors.white, fontSize: 11)),
+                  const SizedBox(height: 4),
+                  Text('Keep talking to carry on with your answer',
+                    style: AppText.caption.copyWith(color: AppColors.amber)),
+                ])),
+              ])))),
       ]));
   }
 
 
 
 
-  Widget _reviewScreen() {
-    final conf    = (_reviewData['confidence'] as num?)?.toInt() ?? 0;
-    final emotion = _reviewData['emotion']     as String? ?? '';
-    final fillers = (_reviewData['fillers']    as num?)?.toInt() ?? 0;
-    final words   = (_reviewData['words']      as num?)?.toInt() ?? 0;
-    final qNum    = (_reviewData['qNum']       as num?)?.toInt() ?? 0;
-    final total   = (_reviewData['total']      as num?)?.toInt() ?? 0;
-    final tip     = _reviewData['coachingTip'] as String? ?? '';
-    final confColor = conf >= 70 ? AppColors.blue
-      : conf >= 50 ? AppColors.amber : AppColors.red;
-    final grade = conf >= 80 ? 'STRONG' : conf >= 65 ? 'GOOD'
-      : conf >= 50 ? 'FAIR' : 'NEEDS WORK';
 
-    return Scaffold(
-      backgroundColor: AppColors.ink,
-      body: SafeArea(child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
 
-          // Header
-          Row(children: [
-            Container(width: 6, height: 48, color: AppColors.amber),
-            const SizedBox(width: 14),
-            Expanded(child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('QUESTION $qNum COMPLETE',
-                style: AppText.title.copyWith(
-                  color: Colors.white, letterSpacing: 2)),
-              Text('$qNum of $total answered',
-                style: AppText.caption.copyWith(color: AppColors.dim)),
-            ])),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              color: confColor,
-              child: Text(grade, style: AppText.label.copyWith(
-                color: Colors.white, fontSize: 9))),
-          ]),
-
-          const SizedBox(height: 20),
-
-          // Stats row
-          Row(children: [
-            _reviewStat('$conf%', 'CONFIDENCE', confColor),
-            const SizedBox(width: 10),
-            _reviewStat('$fillers', 'FILLERS',
-              fillers <= 2 ? AppColors.blue : fillers <= 5 ? AppColors.amber : AppColors.red),
-            const SizedBox(width: 10),
-            _reviewStat('$words', 'WORDS',
-              words >= 40 ? AppColors.blue : words >= 20 ? AppColors.amber : AppColors.red),
-          ]),
-
-          const SizedBox(height: 14),
-
-          // Emotion strip
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              border: Border.all(color: confColor.withOpacity(0.3), width: 1)),
-            child: Row(children: [
-              Icon(Icons.psychology_rounded, color: confColor, size: 16),
-              const SizedBox(width: 10),
-              Text('Emotion detected: ',
-                style: AppText.caption.copyWith(color: AppColors.dim)),
-              Text(emotion, style: AppText.label.copyWith(
-                color: confColor, fontSize: 11)),
-            ])),
-
-          const SizedBox(height: 14),
-
-          // Lizzy reaction
-          if (_lizzysReaction.isNotEmpty)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.amber.withOpacity(0.08),
-                border: Border.all(color: AppColors.amber, width: 1.5)),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                const Icon(Icons.record_voice_over_rounded,
-                  color: AppColors.amber, size: 16),
-                const SizedBox(width: 10),
-                Expanded(child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('LIZZY SAYS', style: AppText.label.copyWith(
-                    color: AppColors.amber, fontSize: 8)),
-                  const SizedBox(height: 4),
-                  Text(_lizzysReaction, style: AppText.body.copyWith(
-                    color: Colors.white, fontSize: 13, height: 1.4)),
-                ])),
-              ])),
-
-          if (_lizzysReaction.isNotEmpty) const SizedBox(height: 14),
-
-          // Coaching tip
-          if (tip.isNotEmpty)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.blue.withOpacity(0.08),
-                border: Border.all(color: AppColors.blue, width: 1.5)),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                const Icon(Icons.tips_and_updates_rounded,
-                  color: AppColors.blue, size: 16),
-                const SizedBox(width: 10),
-                Expanded(child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('HOW TO IMPROVE', style: AppText.label.copyWith(
-                    color: AppColors.blue, fontSize: 8)),
-                  const SizedBox(height: 4),
-                  Text(tip, style: AppText.body.copyWith(
-                    color: Colors.white, fontSize: 13, height: 1.4)),
-                ])),
-              ])),
-
-          const SizedBox(height: 20),
-
-          // Progress bar countdown
-          TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0.0, end: 1.0),
-            duration: const Duration(seconds: 7),
-            builder: (_, v, __) => Column(children: [
-              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                Text(qNum < total ? 'Next question coming up...' : 'Calculating results...',
-                  style: AppText.caption.copyWith(
-                    color: AppColors.dim, fontStyle: FontStyle.italic)),
-                Text('${((1 - v) * 7).ceil()}s',
-                  style: AppText.caption.copyWith(color: AppColors.dim)),
-              ]),
-              const SizedBox(height: 6),
-              Container(height: 3, color: AppColors.dim.withOpacity(0.3),
-                child: FractionallySizedBox(
-                  widthFactor: v, alignment: Alignment.centerLeft,
-                  child: Container(color: AppColors.amber))),
-            ])),
-
-        ]))));
-  }
-
-  Widget _reviewStat(String val, String lbl, Color color) =>
-    Expanded(child: Container(
-      padding: const EdgeInsets.symmetric(vertical: 14),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        border: Border.all(color: color.withOpacity(0.4), width: 1.5)),
-      child: Column(children: [
-        Text(val, style: AppText.display.copyWith(color: color, fontSize: 22)),
-        const SizedBox(height: 4),
-        Text(lbl, style: AppText.label.copyWith(color: color, fontSize: 7.5)),
-      ])));
-
-  Widget _analysisCard(String val, String lbl, Color accent, IconData icon) =>
-    Container(width: 72,
-      decoration: BoxDecoration(
-        border: Border.all(color: Colors.white.withOpacity(0.3), width: 1.5)),
-      child: Column(children: [
-        Container(width: double.infinity, height: 36,
-          color: accent,
-          child: Icon(icon, color: Colors.white, size: 16)),
-        Container(width: double.infinity,
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          color: Colors.black.withOpacity(0.85),
-          child: Column(children: [
-            Text(val, style: AppText.label.copyWith(
-              color: Colors.white, fontSize: 9),
-              textAlign: TextAlign.center),
-            Text(lbl, style: AppText.label.copyWith(
-              color: accent, fontSize: 7),
-              textAlign: TextAlign.center),
-          ])),
-      ]));
 
   Widget _countdownWidget(int count, Color accent, String label) =>
     Container(width: 90,
       decoration: BoxDecoration(
-        color: Colors.black.withOpacity(0.88),
+        color: Colors.black.withValues(alpha: 0.88),
         border: Border.all(color: accent, width: 2.5),
         boxShadow: [AppShadows.colored(accent, size: 3)]),
       child: Column(children: [
@@ -734,7 +1041,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
               color: accent, fontSize: 44),
             textAlign: TextAlign.center)),
         Text('SEC', style: AppText.label.copyWith(
-          color: accent.withOpacity(0.7), fontSize: 8)),
+          color: accent.withValues(alpha: 0.7), fontSize: 8)),
         const SizedBox(height: 10),
       ]));
 

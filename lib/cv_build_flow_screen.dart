@@ -465,7 +465,7 @@ class _CvBuildFlowScreenState extends State<CvBuildFlowScreen> {
     final last = _step == _stepNames.length - 1;
     return PopScope(
       canPop: _step == 0,
-      onPopInvoked: (didPop) { if (!didPop) _back(); },
+      onPopInvokedWithResult: (didPop, _) { if (!didPop) _back(); },
       child: Scaffold(
         backgroundColor: AppColors.cream,
         body: Column(children: [
@@ -929,7 +929,7 @@ class _CvBuildFlowScreenState extends State<CvBuildFlowScreen> {
       style: AppText.body.copyWith(fontSize: 15, color: AppColors.ink),
       decoration: InputDecoration(
         hintText: hint,
-        hintStyle: AppText.body.copyWith(color: AppColors.dim.withOpacity(0.7), fontSize: 14),
+        hintStyle: AppText.body.copyWith(color: AppColors.dim.withValues(alpha: 0.7), fontSize: 14),
         filled: true,
         fillColor: AppColors.white,
         isDense: true,

@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
-import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'dart:async';
 import 'app_theme.dart';
-import 'app_config.dart';
 import 'cloud_function_service.dart';
 
 class DrillSessionScreen extends StatefulWidget {
@@ -40,9 +38,9 @@ class _DrillSessionScreenState extends State<DrillSessionScreen>
 
   Timer? _recordingTimer;
   int    _recordSecs = 0;
-  int    _maxSecs    = 60;
+  final int    _maxSecs    = 60;
 
-  late AnimationController _pulseCtrl = AnimationController(
+  late final AnimationController _pulseCtrl = AnimationController(
     vsync: this, duration: const Duration(milliseconds: 900))
     ..repeat(reverse: true);
 
@@ -107,10 +105,12 @@ class _DrillSessionScreenState extends State<DrillSessionScreen>
     });
     await _speech.listen(
       onResult: (r) {
-        if (mounted) setState(() {
+        if (mounted) {
+          setState(() {
           _liveTranscript = r.recognizedWords;
           if (r.finalResult) _finalAnswer = r.recognizedWords;
         });
+        }
       },
       listenFor: Duration(seconds: _maxSecs),
       pauseFor: const Duration(seconds: 4),
@@ -331,7 +331,7 @@ class _DrillSessionScreenState extends State<DrillSessionScreen>
                     color: i < _currentDrill   ? AppColors.amber
                       : i == _currentDrill ? Colors.white : AppColors.dim,
                     border: Border.all(
-                      color: Colors.white.withOpacity(0.5), width: 1))))),
+                      color: Colors.white.withValues(alpha: 0.5), width: 1))))),
           ])),
 
         Expanded(child: _buildPhase()),
@@ -356,7 +356,7 @@ class _DrillSessionScreenState extends State<DrillSessionScreen>
           width: 72 + _pulseCtrl.value * 8,
           height: 72 + _pulseCtrl.value * 8,
           decoration: BoxDecoration(shape: BoxShape.circle,
-            color: AppColors.amber.withOpacity(0.1 + _pulseCtrl.value * 0.1),
+            color: AppColors.amber.withValues(alpha: 0.1 + _pulseCtrl.value * 0.1),
             border: Border.all(color: AppColors.amber, width: 2)),
           child: const Icon(Icons.psychology_rounded,
             color: AppColors.amber, size: 32))),
@@ -395,7 +395,7 @@ class _DrillSessionScreenState extends State<DrillSessionScreen>
           // How it works
           Container(width: double.infinity,
             padding: const EdgeInsets.all(12),
-            color: AppColors.blue.withOpacity(0.06),
+            color: AppColors.blue.withValues(alpha: 0.06),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start,
               children: [
               Text('HOW IT WORKS',
@@ -500,7 +500,7 @@ class _DrillSessionScreenState extends State<DrillSessionScreen>
             // Question text
             Container(width: double.infinity,
               padding: const EdgeInsets.all(12),
-              color: AppColors.ink.withOpacity(0.04),
+              color: AppColors.ink.withValues(alpha: 0.04),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -517,7 +517,7 @@ class _DrillSessionScreenState extends State<DrillSessionScreen>
             // Coaching tip
             Container(width: double.infinity,
               padding: const EdgeInsets.all(10),
-              color: AppColors.amber.withOpacity(0.08),
+              color: AppColors.amber.withValues(alpha: 0.08),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -545,7 +545,7 @@ class _DrillSessionScreenState extends State<DrillSessionScreen>
                     margin: const EdgeInsets.symmetric(horizontal: 2),
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: AppColors.amber.withOpacity(
+                      color: AppColors.amber.withValues(alpha: 
                         0.4 + _pulseCtrl.value * 0.6)))),
                 const SizedBox(width: 8),
                 Text('Lizzy is speaking...',
@@ -556,8 +556,9 @@ class _DrillSessionScreenState extends State<DrillSessionScreen>
           // Mic button
           Center(child: GestureDetector(
             onTap: () {
-              if (_listening)        _stopListening();
-              else if (_canSpeak)   _startListening();
+              if (_listening) {
+                _stopListening();
+              } else if (_canSpeak)   _startListening();
             },
             child: AnimatedBuilder(animation: _pulseCtrl, builder: (_, __) {
               final active = _listening;
@@ -571,13 +572,13 @@ class _DrillSessionScreenState extends State<DrillSessionScreen>
                     : AppColors.dim,
                   border: Border.all(
                     color: active
-                      ? AppColors.red.withOpacity(
+                      ? AppColors.red.withValues(alpha: 
                           0.3 + _pulseCtrl.value * 0.4)
                       : AppColors.ink,
                     width: active ? 3 + _pulseCtrl.value * 4 : 2),
                   boxShadow: active
                     ? [BoxShadow(
-                        color: AppColors.red.withOpacity(
+                        color: AppColors.red.withValues(alpha: 
                           0.25 + _pulseCtrl.value * 0.2),
                         blurRadius: 16 + _pulseCtrl.value * 8,
                         spreadRadius: 2)]
@@ -608,7 +609,7 @@ class _DrillSessionScreenState extends State<DrillSessionScreen>
               decoration: BoxDecoration(
                 color: AppColors.white,
                 border: Border.all(
-                  color: AppColors.red.withOpacity(0.3), width: 1.5)),
+                  color: AppColors.red.withValues(alpha: 0.3), width: 1.5)),
               child: Text(_liveTranscript,
                 style: AppText.caption.copyWith(
                   height: 1.5, color: AppColors.ink,
@@ -627,7 +628,7 @@ class _DrillSessionScreenState extends State<DrillSessionScreen>
                   Container(width: 10, height: 10,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: AppColors.blue.withOpacity(
+                      color: AppColors.blue.withValues(alpha: 
                         0.4 + _pulseCtrl.value * 0.6)))),
                 const SizedBox(width: 14),
                 Text('AI coach is reviewing your answer...',
@@ -660,7 +661,7 @@ class _DrillSessionScreenState extends State<DrillSessionScreen>
     return Container(
       decoration: BoxDecoration(
         color: AppColors.white,
-        border: Border.all(color: color.withOpacity(0.4), width: 1.5),
+        border: Border.all(color: color.withValues(alpha: 0.4), width: 1.5),
         boxShadow: [AppShadows.colored(color, size: 3)]),
       child: Column(children: [
         Container(width: double.infinity, color: color,
@@ -722,7 +723,7 @@ class _DrillSessionScreenState extends State<DrillSessionScreen>
                 Text('$avg', style: AppText.display.copyWith(
                   color: Colors.white, fontSize: 32)),
                 Text('/10', style: AppText.label.copyWith(
-                  color: Colors.white.withOpacity(0.7))),
+                  color: Colors.white.withValues(alpha: 0.7))),
               ])),
             const SizedBox(height: 10),
             Text(avg >= 8 ? 'EXCELLENT SESSION'

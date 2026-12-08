@@ -154,7 +154,7 @@ class _PurposeSelectionScreenState extends State<PurposeSelectionScreen>
                   child: Container(width: 16, height: 16,
                     color: isAmber
                       ? AppColors.inkAt(0.1)
-                      : Colors.white.withOpacity(0.15))),
+                      : Colors.white.withValues(alpha: 0.15))),
               Center(child: Icon(opt.icon, size: 26,
                 color: selected
                   ? (isAmber ? AppColors.ink : Colors.white)

@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'app_log.dart';
 import 'package:googleapis/calendar/v3.dart' as calendar;
 import 'package:googleapis_auth/auth_io.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -202,15 +202,15 @@ class GoogleCalendarService {
       
       if (_currentUser != null) {
         await _initializeCalendarApi();
-        print('Calendar service: User already signed in - ${_currentUser!.email}');
+        appLog('Calendar service: user already signed in');
       } else {
-        print('Calendar service: No previous sign-in found');
+        appLog('Calendar service: No previous sign-in found');
       }
       
       _isInitialized = true;
       return isSignedIn;
     } catch (error) {
-      print('Error initializing calendar service: $error');
+      appLog('Error initializing calendar service: $error');
       _isInitialized = true;
       return false;
     }
@@ -224,12 +224,12 @@ class GoogleCalendarService {
         _currentUser = account;
         await _initializeCalendarApi();
         await _saveAuthState();
-        print('Calendar service: User signed in - ${account.email}');
+        appLog('Calendar service: user signed in');
         return true;
       }
       return false;
     } catch (error) {
-      print('Error signing in: $error');
+      appLog('Error signing in: $error');
       return false;
     }
   }
@@ -241,9 +241,9 @@ class GoogleCalendarService {
       _currentUser = null;
       _calendarApi = null;
       await _clearAuthState();
-      print('Calendar service: User signed out');
+      appLog('Calendar service: User signed out');
     } catch (error) {
-      print('Error signing out: $error');
+      appLog('Error signing out: $error');
     }
   }
 
@@ -256,7 +256,7 @@ class GoogleCalendarService {
         await prefs.setString('calendar_user_email', _currentUser!.email);
       }
     } catch (error) {
-      print('Error saving auth state: $error');
+      appLog('Error saving auth state: $error');
     }
   }
 
@@ -267,7 +267,7 @@ class GoogleCalendarService {
       await prefs.remove('calendar_signed_in');
       await prefs.remove('calendar_user_email');
     } catch (error) {
-      print('Error clearing auth state: $error');
+      appLog('Error clearing auth state: $error');
     }
   }
 
@@ -293,9 +293,9 @@ class GoogleCalendarService {
       );
 
       _calendarApi = calendar.CalendarApi(authClient);
-      print('Calendar API initialized successfully');
+      appLog('Calendar API initialized successfully');
     } catch (error) {
-      print('Error initializing Calendar API: $error');
+      appLog('Error initializing Calendar API: $error');
       // Try to refresh authentication
       await _refreshAuthentication();
     }
@@ -317,7 +317,7 @@ class GoogleCalendarService {
         return await signIn();
       }
     } catch (error) {
-      print('Error refreshing authentication: $error');
+      appLog('Error refreshing authentication: $error');
       return false;
     }
   }
@@ -327,14 +327,14 @@ class GoogleCalendarService {
     try {
       return await apiCall();
     } catch (error) {
-      print('API call failed, attempting to refresh auth: $error');
+      appLog('API call failed, attempting to refresh auth: $error');
       
       // Try to refresh authentication
       if (await _refreshAuthentication()) {
         try {
           return await apiCall();
         } catch (retryError) {
-          print('API call failed after auth refresh: $retryError');
+          appLog('API call failed after auth refresh: $retryError');
           throw Exception('Calendar API unavailable: $retryError');
         }
       } else {
@@ -402,7 +402,7 @@ class GoogleCalendarService {
       final upcomingEvents = await getUpcomingEvents();
       return upcomingEvents.where((event) => event.isInterview).toList();
     } catch (error) {
-      print('Error getting interview events: $error');
+      appLog('Error getting interview events: $error');
       return [];
     }
   }
@@ -416,7 +416,7 @@ class GoogleCalendarService {
       interviewEvents.sort((a, b) => a.startTime.compareTo(b.startTime));
       return interviewEvents.first;
     } catch (error) {
-      print('Error getting next interview: $error');
+      appLog('Error getting next interview: $error');
       return null;
     }
   }
@@ -433,7 +433,7 @@ class GoogleCalendarService {
       
       return true;
     } catch (error) {
-      print('Connection check failed: $error');
+      appLog('Connection check failed: $error');
       return false;
     }
   }

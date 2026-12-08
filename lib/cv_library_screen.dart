@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart' show launchUrl, LaunchMode;
 import 'app_theme.dart';
 import 'cv_storage_service.dart';
@@ -198,7 +198,7 @@ class _CVLibraryScreenState extends State<CVLibraryScreen> with WidgetsBindingOb
                     horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
                     border: Border.all(
-                      color: AppColors.red.withOpacity(0.6), width: 1.5)),
+                      color: AppColors.red.withValues(alpha: 0.6), width: 1.5)),
                   child: Text('DELETE ALL',
                     style: AppText.label.copyWith(
                       color: AppColors.red, fontSize: 8)))),
@@ -208,7 +208,7 @@ class _CVLibraryScreenState extends State<CVLibraryScreen> with WidgetsBindingOb
         Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          color: AppColors.blue.withOpacity(0.08),
+          color: AppColors.blue.withValues(alpha: 0.08),
           child: Row(children: [
             const Icon(Icons.shield_rounded,
               color: AppColors.blue, size: 13),
@@ -270,8 +270,11 @@ class _CVLibraryScreenState extends State<CVLibraryScreen> with WidgetsBindingOb
         // Card header — tap to expand/collapse preview
         GestureDetector(
           onTap: () => setState(() {
-            if (isExpanded) _expanded.remove(cv.id);
-            else _expanded.add(cv.id);
+            if (isExpanded) {
+              _expanded.remove(cv.id);
+            } else {
+              _expanded.add(cv.id);
+            }
           }),
           child: Container(
           width: double.infinity, color: AppColors.ink,
@@ -291,7 +294,7 @@ class _CVLibraryScreenState extends State<CVLibraryScreen> with WidgetsBindingOb
             ])),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              color: daysLeft <= 7 ? AppColors.red.withOpacity(0.2) : Colors.transparent,
+              color: daysLeft <= 7 ? AppColors.red.withValues(alpha: 0.2) : Colors.transparent,
               child: Text('$daysLeft days left',
                 style: AppText.caption.copyWith(
                   color: daysLeft <= 7 ? AppColors.red : AppColors.dim,
@@ -314,6 +317,16 @@ class _CVLibraryScreenState extends State<CVLibraryScreen> with WidgetsBindingOb
           padding: const EdgeInsets.all(14),
           child: Column(children: [
 
+            if (!cv.hasScores)
+              Row(children: [
+                Icon(cv.isBuilt ? Icons.edit_note_rounded : Icons.auto_awesome_rounded,
+                  size: 16, color: AppColors.blue),
+                const SizedBox(width: 8),
+                Expanded(child: Text(
+                  cv.isBuilt ? 'BUILT WITH ITSAGO' : 'REVAMPED WITH ITSAGO',
+                  style: AppText.label.copyWith(color: AppColors.ink, fontSize: 10))),
+              ])
+            else
             Row(children: [
               // Before
               Expanded(child: _scoreBlock(
@@ -337,7 +350,7 @@ class _CVLibraryScreenState extends State<CVLibraryScreen> with WidgetsBindingOb
             const SizedBox(height: 12),
 
             // Keyword pills
-            if (cv.afterScore.keywordsFound.isNotEmpty) ...[
+            if (cv.hasScores && cv.afterScore.keywordsFound.isNotEmpty) ...[
               Align(alignment: Alignment.centerLeft,
                 child: Text('KEYWORDS MATCHED',
                   style: AppText.label.copyWith(
@@ -349,7 +362,7 @@ class _CVLibraryScreenState extends State<CVLibraryScreen> with WidgetsBindingOb
                   .toList()),
             ],
 
-            if (cv.afterScore.keywordsMissing.isNotEmpty) ...[
+            if (cv.hasScores && cv.afterScore.keywordsMissing.isNotEmpty) ...[
               const SizedBox(height: 8),
               Align(alignment: Alignment.centerLeft,
                 child: Text('STILL MISSING',
@@ -366,12 +379,15 @@ class _CVLibraryScreenState extends State<CVLibraryScreen> with WidgetsBindingOb
 
             // Download buttons
             Row(children: [
+              // Built-from-scratch CVs have no uploaded original.
+              if (!cv.isBuilt) ...[
+                Expanded(child: _dlButton(
+                  'ORIGINAL CV', Icons.upload_file_rounded,
+                  AppColors.dim, cv.id, CVFileType.original)),
+                const SizedBox(width: 8),
+              ],
               Expanded(child: _dlButton(
-                'ORIGINAL CV', Icons.upload_file_rounded,
-                AppColors.dim, cv.id, CVFileType.original)),
-              const SizedBox(width: 8),
-              Expanded(child: _dlButton(
-                'JOB-READY PDF', Icons.picture_as_pdf_rounded,
+                cv.isBuilt ? 'PDF' : 'JOB-READY PDF', Icons.picture_as_pdf_rounded,
                 AppColors.blue, cv.id, CVFileType.optimisedPdf)),
               const SizedBox(width: 8),
               Expanded(child: _dlButton(
@@ -400,20 +416,25 @@ class _CVLibraryScreenState extends State<CVLibraryScreen> with WidgetsBindingOb
   }
 
   Widget _cvPreview(CVRecord cv) {
-    final designColors = [
-      const Color(0xFF1C1C3A), // Executive navy
-      const Color(0xFF2E4057), // Spectrum dark
-      const Color(0xFF333333), // Minimal charcoal
-      const Color(0xFF1565C0), // Grid blue
+    // All 6 designs (same colours as the generated Word file).
+    const designColors = [
+      Color(0xFF1C1C3A), // Executive navy
+      Color(0xFF2E4057), // Spectrum dark
+      Color(0xFF333333), // Minimal charcoal
+      Color(0xFF1565C0), // Grid blue
+      Color(0xFF2D6A4F), // Ubuntu green
+      Color(0xFF6B2D8B), // Vivid purple
     ];
-    final designAccents = [
-      const Color(0xFFD4AF37), // Executive gold
-      const Color(0xFF048A81), // Spectrum teal
-      const Color(0xFF333333), // Minimal
-      const Color(0xFFE53935), // Grid red
+    const designAccents = [
+      Color(0xFFD4AF37), // Executive gold
+      Color(0xFF048A81), // Spectrum teal
+      Color(0xFF333333), // Minimal
+      Color(0xFFE53935), // Grid red
+      Color(0xFFD4AF37), // Ubuntu gold
+      Color(0xFFF2C14E), // Vivid yellow
     ];
-    final designNames = ['EXECUTIVE', 'SPECTRUM', 'MINIMAL', 'GRID'];
-    final idx     = cv.designIndex.clamp(0, 3);
+    const designNames = ['EXECUTIVE', 'SPECTRUM', 'MINIMAL', 'GRID', 'UBUNTU', 'VIVID'];
+    final idx     = cv.designIndex.clamp(0, designNames.length - 1);
     final bgColor = designColors[idx];
     final accent  = designAccents[idx];
     final score   = cv.afterScore.score;
@@ -454,7 +475,8 @@ class _CVLibraryScreenState extends State<CVLibraryScreen> with WidgetsBindingOb
                 decoration: BoxDecoration(border: Border.all(color: accent, width: 1)),
                 child: Text(s, style: TextStyle(fontSize: 8, color: bgColor)))).toList())),
         const SizedBox(height: 10),
-        // ATS score bar
+        // ATS score bar (only for fairly scored revamps)
+        if (cv.hasScores)
         Padding(padding: const EdgeInsets.symmetric(horizontal: 14),
           child: Row(children: [
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -478,13 +500,18 @@ class _CVLibraryScreenState extends State<CVLibraryScreen> with WidgetsBindingOb
         // Stats strip
         Container(width: double.infinity, padding: const EdgeInsets.all(10), color: AppColors.cream,
           child: Row(children: [
-            _previewStat('BEFORE', '${cv.beforeScore.score}', AppColors.red),
-            Container(width: 1, height: 24, color: AppColors.mist),
-            _previewStat('AFTER', '${cv.afterScore.score}', AppColors.blue),
-            Container(width: 1, height: 24, color: AppColors.mist),
-            _previewStat('GAIN', '${cv.improvement > 0 ? '+' : ''}${cv.improvement}',
-              cv.improvement > 0 ? AppColors.blue : AppColors.dim),
-            Container(width: 1, height: 24, color: AppColors.mist),
+            if (cv.hasScores) ...[
+              _previewStat('BEFORE', '${cv.beforeScore.score}', AppColors.red),
+              Container(width: 1, height: 24, color: AppColors.mist),
+              _previewStat('AFTER', '${cv.afterScore.score}', AppColors.blue),
+              Container(width: 1, height: 24, color: AppColors.mist),
+              _previewStat('GAIN', '${cv.improvement > 0 ? '+' : ''}${cv.improvement}',
+                cv.improvement > 0 ? AppColors.blue : AppColors.dim),
+              Container(width: 1, height: 24, color: AppColors.mist),
+            ] else ...[
+              _previewStat('DESIGN', designNames[idx], bgColor),
+              Container(width: 1, height: 24, color: AppColors.mist),
+            ],
             _previewStat('LEFT',
               '${cv.retentionExpiry != null ? cv.retentionExpiry!.difference(DateTime.now()).inDays : 30}d',
               AppColors.amber),
@@ -503,8 +530,8 @@ class _CVLibraryScreenState extends State<CVLibraryScreen> with WidgetsBindingOb
     Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.06),
-        border: Border.all(color: color.withOpacity(0.3), width: 1)),
+        color: color.withValues(alpha: 0.06),
+        border: Border.all(color: color.withValues(alpha: 0.3), width: 1)),
       child: Column(children: [
         Text(label, style: AppText.label.copyWith(
           fontSize: 8, color: color)),
@@ -519,8 +546,8 @@ class _CVLibraryScreenState extends State<CVLibraryScreen> with WidgetsBindingOb
   Widget _pill(String text, Color color) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
     decoration: BoxDecoration(
-      color: color.withOpacity(0.08),
-      border: Border.all(color: color.withOpacity(0.3), width: 1)),
+      color: color.withValues(alpha: 0.08),
+      border: Border.all(color: color.withValues(alpha: 0.3), width: 1)),
     child: Text(text,
       style: AppText.caption.copyWith(
         color: color, fontSize: 9)));

@@ -26,8 +26,19 @@ workflows:
         script: xcode-project use-profiles
       - name: Build IPA
         script: |
+          # The iOS build number is set HERE, not by pubspec.yaml's "+N".
+          # It must be higher than every build already uploaded, so take the
+          # latest TestFlight build number + 1. The old formula (Codemagic's
+          # counter + 100) is kept as a floor in case the lookup fails.
+          APP_STORE_APPLE_ID=6818790329
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" 2>/dev/null || echo 0)
+          case "$LATEST" in ''|*[!0-9]*) LATEST=0 ;; esac
+          NEXT=$((LATEST + 1))
+          FLOOR=$((BUILD_NUMBER + 100))
+          if [ "$NEXT" -lt "$FLOOR" ]; then NEXT=$FLOOR; fi
+          echo "Latest TestFlight build: $LATEST -> building $NEXT"
           flutter build ipa --release \
-            --build-number=$((BUILD_NUMBER + 100)) \
+            --build-number=$NEXT \
             --export-options-plist=/Users/builder/export_options.plist
     artifacts:
       - build/ios/ipa/*.ipa

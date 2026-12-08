@@ -1,11 +1,9 @@
+import 'app_log.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:camera/camera.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
-import 'dart:ui' show PlatformDispatcher;
-import 'package:firebase_app_check/firebase_app_check.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'cv_storage_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -29,12 +27,40 @@ class BauhausColors {
   static const Color lightGray = Color(0xFFF5F5F5);
 }
 
+/// Startup work that doesn't need to block the first frame. The splash
+/// screen shows immediately and waits on this before it navigates, so the
+/// user sees the animated splash instead of a blank screen while it runs.
+class AppStartup {
+  static Future<void> ready = Future.value();
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
+    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+
+    // Crash reporting: every uncaught Flutter and Dart error goes to
+    // Firebase Console > Crashlytics. Off in debug so testing stays quiet.
+    FirebaseCrashlytics.instance
+        .setCrashlyticsCollectionEnabled(!kDebugMode)
+        .catchError((_) {});
+    FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError;
+    PlatformDispatcher.instance.onError = (error, stack) {
+      FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+      return true;
+    };
+
+    AppStartup.ready = _initInBackground();
+    runApp(const ItagoApp());
+  } catch (e) {
+    runApp(ErrorApp(message: 'Failed to initialize app: ${e.toString()}'));
+  }
+}
+
+Future<void> _initInBackground() async {
+  try {
     // Enforce POPIA 30-day retention on startup
-  CVStorageService.purgeExpired().catchError((_) {});
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    CVStorageService.purgeExpired().catchError((_) {});
 
     // iOS keeps the Firebase login in the Keychain even after the app is
     // deleted. On the first launch after a fresh install, sign out so the
@@ -47,15 +73,6 @@ void main() async {
       }
     } catch (_) {}
 
-    // Crash reporting: every uncaught Flutter and Dart error goes to
-    // Firebase Console > Crashlytics. Off in debug so testing stays quiet.
-    await FirebaseCrashlytics.instance.setCrashlyticsCollectionEnabled(!kDebugMode);
-    FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError;
-    PlatformDispatcher.instance.onError = (error, stack) {
-      FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
-      return true;
-    };
-
     // Initialize in-app purchase / subscription handling. Wrapped so a
     // store-connection issue (e.g. no network, store unavailable) never
     // blocks the app from starting - PremiumStatus.isPremium() already
@@ -63,7 +80,7 @@ void main() async {
     try {
       await SubscriptionService().initialize();
     } catch (e) {
-      if (kDebugMode) print('SubscriptionService init failed (non-fatal): $e');
+      if (kDebugMode) appLog('SubscriptionService init failed (non-fatal): $e');
     }
 
     // App Check is DISABLED for now. Its debug provider needs the printed
@@ -81,15 +98,19 @@ void main() async {
     //         : AndroidProvider.playIntegrity,
     //   );
     // } catch (e) {
-    //   print('App Check activation failed (non-fatal): $e');
+    //   appLog('App Check activation failed (non-fatal): $e');
     // }
 
     tz.initializeTimeZones();
-    try { await RemoteConfigService.init(); } catch (_) {}
-    await NotificationService().initialize();
-    runApp(const ItagoApp());
+    // Remote config and notifications are independent - load together.
+    await Future.wait([
+      RemoteConfigService.init().catchError((_) {}),
+      NotificationService().initialize().catchError((_) {}),
+    ]);
   } catch (e) {
-    runApp(ErrorApp(message: 'Failed to initialize app: ${e.toString()}'));
+    // Nothing here is required to open the app - log and carry on.
+    if (kDebugMode) appLog('Background startup step failed (non-fatal): $e');
+    FirebaseCrashlytics.instance.recordError(e, null, fatal: false);
   }
 }
 

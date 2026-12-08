@@ -1,7 +1,5 @@
-﻿import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import 'package:flutter/material.dart';
 import 'dart:convert';
-import 'app_config.dart';
 import 'progress_service.dart';
 import 'app_theme.dart';
 import 'main_menu_screen.dart';
@@ -11,8 +9,14 @@ import 'cloud_function_service.dart';
 class CompletionScreen extends StatefulWidget {
   final List<Map<String, dynamic>> allResults;
   final String company;
+  /// Completes once every answer has been scored. Until then, answers
+  /// still being scored show "Scoring..." and fill in one by one.
+  final Future<void>? reviewsDone;
+  /// Fires each time an answer's score lands in [allResults].
+  final Listenable? resultsChanged;
   const CompletionScreen({
-    super.key, required this.allResults, required this.company});
+    super.key, required this.allResults, required this.company,
+    this.reviewsDone, this.resultsChanged});
   @override
   State<CompletionScreen> createState() => _CompletionScreenState();
 }
@@ -20,14 +24,39 @@ class CompletionScreen extends StatefulWidget {
 class _CompletionScreenState extends State<CompletionScreen>
     with TickerProviderStateMixin {
 
+  /// True while some answers are still being transcribed and scored.
+  bool _reviewing = false;
+
+  static bool _isPending(Map<String, dynamic> r) =>
+      r['transcript'] == 'Processing...';
+
+  void _onResultsChanged() { if (mounted) setState(() {}); }
+
   @override
-  void initState() { super.initState(); _fetchFeedback(); }
+  void initState() {
+    super.initState();
+    final done = widget.reviewsDone;
+    if (done == null || !widget.allResults.any(_isPending)) {
+      _fetchFeedback();
+      return;
+    }
+    _reviewing = true;
+    widget.resultsChanged?.addListener(_onResultsChanged);
+    done.catchError((_) {}).whenComplete(() {
+      widget.resultsChanged?.removeListener(_onResultsChanged);
+      if (mounted) {
+        setState(() => _reviewing = false);
+        _entryCtrl.forward(from: 0);
+      }
+      // Runs even if they've left this screen, so the session still saves.
+      _fetchFeedback();
+    });
+  }
 
   late final AnimationController _entryCtrl = AnimationController(
     vsync: this, duration: const Duration(milliseconds: 800))..forward();
   int _expandedQ = -1;
   Map<String, dynamic>? _aiFeedback;
-  bool _loadingFeedback = true;
 
   Animation<double> _fade(double a, double b) => Tween<double>(begin: 0, end: 1)
       .animate(CurvedAnimation(parent: _entryCtrl,
@@ -38,12 +67,80 @@ class _CompletionScreenState extends State<CompletionScreen>
               curve: Interval(a, b, curve: Curves.easeOut)));
 
   @override
-  void dispose() { _entryCtrl.dispose(); super.dispose(); }
+  void dispose() {
+    widget.resultsChanged?.removeListener(_onResultsChanged);
+    _entryCtrl.dispose();
+    super.dispose();
+  }
+
+  /// Shown while answers are still being scored: one row per question,
+  /// each switching from "Scoring..." to its score as it finishes.
+  Widget _scoringView() {
+    final total = widget.allResults.length;
+    final done  = widget.allResults.where((r) => !_isPending(r)).length;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Container(
+        decoration: AppDecorations.card,
+        padding: const EdgeInsets.all(18),
+        child: Row(children: [
+          const SizedBox(width: 22, height: 22,
+            child: CircularProgressIndicator(
+              color: AppColors.amber, strokeWidth: 2.5)),
+          const SizedBox(width: 14),
+          Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('SCORING YOUR ANSWERS',
+              style: AppText.title.copyWith(color: AppColors.ink)),
+            const SizedBox(height: 4),
+            Text('$done of $total ready - your overall grade appears '
+                'when they\'re all done',
+              style: AppText.caption),
+          ])),
+        ])),
+      const SizedBox(height: 20),
+      AppWidgets.sectionLabel('QUESTION BREAKDOWN'),
+      const SizedBox(height: 12),
+      ...widget.allResults.asMap().entries.map((e) {
+        final i = e.key; final r = e.value;
+        final pending  = _isPending(r);
+        final isScored = r['scored'] != false;
+        final conf     = (r['confidence'] as num).toDouble();
+        final color    = pending || !isScored ? AppColors.dim : _confColor(conf);
+        return Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.white,
+            border: Border.all(color: AppColors.mist, width: 1.5),
+            boxShadow: const [AppShadows.hard3]),
+          child: Row(children: [
+            Container(width: 36, height: 36,
+              decoration: BoxDecoration(color: color, border: AppBorders.ink2),
+              child: Center(child: Text('${i + 1}',
+                style: AppText.label.copyWith(
+                  color: Colors.white, fontSize: 14)))),
+            const SizedBox(width: 12),
+            Expanded(child: Text(r['question'] as String,
+              maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: AppText.caption.copyWith(
+                color: AppColors.ink, fontSize: 11, height: 1.3))),
+            const SizedBox(width: 12),
+            if (pending)
+              const SizedBox(width: 16, height: 16,
+                child: CircularProgressIndicator(
+                  color: AppColors.amber, strokeWidth: 2))
+            else
+              Text(isScored ? '${conf.round()}%' : '-',
+                style: AppText.title.copyWith(color: color)),
+          ]));
+      }),
+    ]);
+  }
 
   // - AI Feedback -
   Future<void> _fetchFeedback() async {
     if (widget.allResults.isEmpty) {
-      if (mounted) setState(() => _loadingFeedback = false);
+      if (mounted) setState(() {});
       return;
     }
     try {
@@ -82,7 +179,7 @@ class _CompletionScreenState extends State<CompletionScreen>
         final raw   = CloudFunctionService.extractText(res);
         final clean = raw.replaceAll('```json','').replaceAll('```','').trim();
         final data  = jsonDecode(clean) as Map<String, dynamic>;
-        if (mounted) setState(() { _aiFeedback = data; _loadingFeedback = false; });
+        if (mounted) setState(() => _aiFeedback = data);
         // Trigger score-based notification
         final avgConfidence = _avgConfidence;
         await NotificationService().onInterviewCompleted(
@@ -105,86 +202,10 @@ class _CompletionScreenState extends State<CompletionScreen>
           company: widget.company, jobTitle: '', results: widget.allResults, aiFeedback: null);
       } catch (_) {}
     }
-    if (mounted) setState(() => _loadingFeedback = false);
+    if (mounted) setState(() {});
   }
 
-  Widget _aiFeedbackCard() {
-    if (_loadingFeedback) {
-      return Container(
-        decoration: AppDecorations.cardSmall,
-        padding: const EdgeInsets.all(18),
-        child: Row(children: [
-          const SizedBox(width: 18, height: 18,
-            child: CircularProgressIndicator(
-              color: AppColors.blue, strokeWidth: 2)),
-          const SizedBox(width: 14),
-          Expanded(child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('ITSAGO AI IS REVIEWING YOUR ANSWERS...',
-              style: AppText.label.copyWith(color: AppColors.ink)),
-            const SizedBox(height: 3),
-            Text('Generating personalised feedback', style: AppText.caption),
-          ])),
-        ]));
-    }
-    if (_aiFeedback == null) return const SizedBox.shrink();
-    return Container(
-      decoration: AppDecorations.card,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Container(
-          width: double.infinity, color: AppColors.ink,
-          padding: const EdgeInsets.all(14),
-          child: Row(children: [
-            Container(width: 36, height: 36,
-              decoration: const BoxDecoration(
-                color: AppColors.amber, border: AppBorders.ink2),
-              child: const Icon(Icons.smart_toy_rounded,
-                color: AppColors.ink, size: 18)),
-            const SizedBox(width: 12),
-            Text('AI COACH FEEDBACK',
-              style: AppText.title.copyWith(
-                color: Colors.white, letterSpacing: 1.5)),
-          ])),
-        Padding(padding: const EdgeInsets.all(14),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-            Text(_aiFeedback!['overallSummary'] as String? ?? '',
-              style: AppText.body.copyWith(height: 1.5)),
-            const SizedBox(height: 14),
-            Row(children: [
-              Expanded(child: _feedbackTile(
-                icon:  Icons.thumb_up_rounded,
-                label: 'TOP STRENGTH',
-                text:  _aiFeedback!['topStrength'] as String? ?? '',
-                color: AppColors.blue)),
-              const SizedBox(width: 10),
-              Expanded(child: _feedbackTile(
-                icon:  Icons.trending_up_rounded,
-                label: 'FOCUS ON',
-                text:  _aiFeedback!['topImprovement'] as String? ?? '',
-                color: AppColors.amber)),
-            ]),
-          ])),
-      ]));
-  }
 
-  Widget _feedbackTile({
-    required IconData icon, required String label,
-    required String text, required Color color}) =>
-    Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.07),
-        border: Border.all(color: color.withOpacity(0.3), width: 1)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Icon(icon, color: color, size: 13),
-          const SizedBox(width: 6),
-          Text(label, style: AppText.label.copyWith(color: color, fontSize: 8)),
-        ]),
-        const SizedBox(height: 5),
-        Text(text, style: AppText.caption.copyWith(height: 1.4)),
-      ]));
 
   Map<String, dynamic>? _qAIData(int qNum) {
     if (_aiFeedback == null) return null;
@@ -360,10 +381,6 @@ class _CompletionScreenState extends State<CompletionScreen>
     if (_scored.length < 2) return 100;
     final scores = _scored
       .map((r) => (r['confidence'] as num).toDouble()).toList();
-    final avg  = scores.fold<double>(0, (a, b) => a + b) / scores.length;
-    final variance = scores.fold<double>(0, (a, b) => a + (b - avg) * (b - avg))
-      / scores.length;
-    final stdDev = variance > 0 ? variance / variance.ceil() * (variance.ceil().toDouble()) : 0;
     // Simple: max - min gives spread. Under 20 = consistent
     final spread = scores.reduce((a, b) => a > b ? a : b) -
                    scores.reduce((a, b) => a < b ? a : b);
@@ -403,19 +420,6 @@ class _CompletionScreenState extends State<CompletionScreen>
     return best;
   }
 
-  Map<String, dynamic>? get _mostImproved {
-    final list = _scored;
-    if (list.length < 2) return null;
-    Map<String, dynamic>? improved;
-    double bestGain = -double.infinity;
-    for (int i = 1; i < list.length; i++) {
-      final prev = (list[i-1]['confidence'] as num).toDouble();
-      final curr = (list[i]['confidence'] as num).toDouble();
-      final gain = curr - prev;
-      if (gain > bestGain) { bestGain = gain; improved = list[i]; }
-    }
-    return bestGain > 5 ? improved : null;
-  }
 
   int get _totalFillers => widget.allResults
       .fold<int>(0, (v, r) => v + (r['fillerWords'] as List).length);
@@ -473,9 +477,9 @@ class _CompletionScreenState extends State<CompletionScreen>
                 child: Container(width: 80, height: 80,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: AppColors.amber.withOpacity(0.15),
+                    color: AppColors.amber.withValues(alpha: 0.15),
                     border: Border.all(
-                      color: AppColors.amber.withOpacity(0.3), width: 1.5)))),
+                      color: AppColors.amber.withValues(alpha: 0.3), width: 1.5)))),
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 AppWidgets.badge('RESULTS', bg: AppColors.red, fg: Colors.white),
                 const SizedBox(height: 8),
@@ -492,7 +496,7 @@ class _CompletionScreenState extends State<CompletionScreen>
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
             child: AnimatedBuilder(
               animation: _entryCtrl,
-              builder: (_, __) => Column(
+              builder: (_, __) => _reviewing ? _scoringView() : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
 
@@ -675,7 +679,7 @@ class _CompletionScreenState extends State<CompletionScreen>
                                   ]),
                                 ]))
                               : const SizedBox.shrink()),
-                        ])))));;
+                        ])))));
                 }),
 
                 const SizedBox(height: 24),
@@ -722,7 +726,7 @@ class _CompletionScreenState extends State<CompletionScreen>
                         icon: Icons.show_chart_rounded,
                         title: 'ANSWER CONSISTENCY',
                         value: _consistencyLabel,
-                        badge: _consistencyScore.round().toString() + '%',
+                        badge: '${_consistencyScore.round()}%',
                         badgeColor: _consistencyScore >= 75 ? AppColors.blue : _consistencyScore >= 50 ? AppColors.amber : AppColors.red,
                         body: _consistencyTip,
                       ),
@@ -731,8 +735,8 @@ class _CompletionScreenState extends State<CompletionScreen>
                         _metricCard(
                           icon: Icons.emoji_events_rounded,
                           title: 'BEST ANSWER',
-                          value: 'Question ' + (_bestQuestion!['questionNumber']).toString(),
-                          badge: (_bestQuestion!['confidence'] as num).round().toString() + '%',
+                          value: 'Question ${_bestQuestion!['questionNumber']}',
+                          badge: '${(_bestQuestion!['confidence'] as num).round()}%',
                           badgeColor: AppColors.blue,
                           body: 'Your strongest answer. Bring this energy to every question.',
                         ),
@@ -777,7 +781,6 @@ class _CompletionScreenState extends State<CompletionScreen>
                     onTap: () => Navigator.of(context).pushAndRemoveUntil(
                       PageRouteBuilder(
                         pageBuilder: (ctx, _, __) {
-                          final cameras = ModalRoute.of(ctx)?.settings.arguments;
                           return MainMenuScreen(cameras: const []);
                         },
                         transitionsBuilder: (_, a, __, child) =>
@@ -823,8 +826,8 @@ class _CompletionScreenState extends State<CompletionScreen>
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.06),
-        border: Border.all(color: color.withOpacity(0.25), width: 1)),
+        color: color.withValues(alpha: 0.06),
+        border: Border.all(color: color.withValues(alpha: 0.25), width: 1)),
       child: Column(children: [
         Container(
           width: double.infinity,
@@ -950,8 +953,8 @@ class _CompletionScreenState extends State<CompletionScreen>
             children: top.map((e) => Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
-                color: AppColors.red.withOpacity(0.07),
-                border: Border.all(color: AppColors.red.withOpacity(0.3))),
+                color: AppColors.red.withValues(alpha: 0.07),
+                border: Border.all(color: AppColors.red.withValues(alpha: 0.3))),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Text(e.key, style: AppText.label.copyWith(
                   color: AppColors.red, fontSize: 10)),
@@ -959,14 +962,14 @@ class _CompletionScreenState extends State<CompletionScreen>
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                   color: AppColors.red,
-                  child: Text('x' + e.value.toString(), style: AppText.label.copyWith(
+                  child: Text('x${e.value}', style: AppText.label.copyWith(
                     color: Colors.white, fontSize: 8))),
               ]))).toList()),
           const SizedBox(height: 8),
           Text(
             breakdown.length == 1
-              ? 'You relied on ' + breakdown.keys.first + ' as a filler. Replace it with a pause.'
-              : 'Your top fillers are ' + topNames + ' - practise pausing instead.',
+              ? 'You relied on ${breakdown.keys.first} as a filler. Replace it with a pause.'
+              : 'Your top fillers are $topNames - practise pausing instead.',
             style: AppText.caption.copyWith(height: 1.4)),
         ])),
       ]));
@@ -976,8 +979,8 @@ class _CompletionScreenState extends State<CompletionScreen>
     Expanded(child: Container(
       padding: const EdgeInsets.symmetric(vertical: 8),
       decoration: BoxDecoration(
-        color: accent.withOpacity(0.07),
-        border: Border.all(color: accent.withOpacity(0.3), width: 1)),
+        color: accent.withValues(alpha: 0.07),
+        border: Border.all(color: accent.withValues(alpha: 0.3), width: 1)),
       child: Column(children: [
         Text(val, style: AppText.title.copyWith(
           color: accent, fontSize: 12)),

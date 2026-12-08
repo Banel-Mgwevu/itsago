@@ -274,11 +274,11 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
         Positioned(top: -40, right: -40,
           child: Container(width: 120, height: 120,
             decoration: BoxDecoration(shape: BoxShape.circle,
-              color: AppColors.amber.withOpacity(0.10),
-              border: Border.all(color: AppColors.amber.withOpacity(0.2), width: 1.5)))),
+              color: AppColors.amber.withValues(alpha: 0.10),
+              border: Border.all(color: AppColors.amber.withValues(alpha: 0.2), width: 1.5)))),
         Positioned(bottom: 90, left: -30,
           child: Container(width: 80, height: 60,
-            color: AppColors.blue.withOpacity(0.06))),
+            color: AppColors.blue.withValues(alpha: 0.06))),
 
         Column(children: [
           // Header: back + progress dots + visible skip button
@@ -321,7 +321,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                 // instead of just a title floating over empty space.
                 Container(width: 64, height: 64,
                   decoration: BoxDecoration(
-                    color: p.accent.withOpacity(0.12),
+                    color: p.accent.withValues(alpha: 0.12),
                     border: Border.all(color: p.accent, width: 2)),
                   child: Icon(p.icon, color: p.accent, size: 30)),
                 const SizedBox(height: 18),

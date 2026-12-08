@@ -1,11 +1,11 @@
 ﻿import 'package:flutter/foundation.dart';
+import 'app_log.dart';
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'dart:async';
 import 'dart:io';
-import 'audio_speech_manager.dart';
 
 class CameraFaceManager {
   final List<CameraDescription> cameras;
@@ -18,6 +18,12 @@ class CameraFaceManager {
   /// don't need to change. The interview can still continue audio-only
   /// when this fires.
   final Function(String message) onCameraError;
+
+  /// Video-call mode: the camera only feeds a small self-view tile and
+  /// face detection, so use a lighter resolution. Every camera frame is
+  /// copied into the app for face detection, and at high resolution that
+  /// competes with decoding the interviewer's video (lag).
+  final bool lowPower;
 
   late CameraController _cameraController;
   bool _cameraInitialized = false;
@@ -39,7 +45,6 @@ class CameraFaceManager {
   int       _totalDetectionFrames     = 0; // total frames with face detected
   double    _eyeContactScore          = 100.0; // 0-100
 
-  AudioSpeechManager? _audio;
 
   CameraFaceManager({
     required this.cameras,
@@ -47,6 +52,7 @@ class CameraFaceManager {
     required this.onFaceDetectionChange,
     required this.onFaceWarning,
     Function(String message)? onCameraError,
+    this.lowPower = false,
   }) : onCameraError = onCameraError ?? ((_) {});
 
   // ── Public API ───────────────────────────────────────────────
@@ -65,16 +71,16 @@ class CameraFaceManager {
       // rather than crashing.
       List<CameraDescription> available = cameras;
       if (available.isEmpty) {
-        print('CameraFaceManager: camera list was empty, re-scanning...');
+        appLog('CameraFaceManager: camera list was empty, re-scanning...');
         try {
           available = await availableCameras();
         } catch (e) {
-          print('CameraFaceManager: availableCameras() re-scan failed: $e');
+          appLog('CameraFaceManager: availableCameras() re-scan failed: $e');
         }
       }
 
       if (available.isEmpty) {
-        print('CameraFaceManager: no camera hardware available');
+        appLog('CameraFaceManager: no camera hardware available');
         onCameraError('No camera available on this device');
         return;
       }
@@ -84,7 +90,7 @@ class CameraFaceManager {
         orElse: () => available.first);
 
       _cameraController = CameraController(
-        front, ResolutionPreset.high,
+        front, lowPower ? ResolutionPreset.medium : ResolutionPreset.high,
         enableAudio: false,
         imageFormatGroup: Platform.isAndroid
             ? ImageFormatGroup.nv21
@@ -105,7 +111,7 @@ class CameraFaceManager {
     } catch (e) {
       // Last-resort guard: never let camera setup crash the interview -
       // report it and let the caller continue audio-only instead.
-      print('CameraFaceManager: initializeCamera failed: $e');
+      appLog('CameraFaceManager: initializeCamera failed: $e');
       onCameraError('Camera initialization failed: $e');
     }
   }
@@ -120,12 +126,11 @@ class CameraFaceManager {
       _faceDetectionInitialized = true;
       _lastFaceDetectedTime = DateTime.now();
     } catch (e) {
-      if (kDebugMode) print('Face detection init failed: $e');
+      if (kDebugMode) appLog('Face detection init failed: $e');
       _faceDetectionInitialized = false;
     }
   }
 
-  void setAudioSpeechManager(AudioSpeechManager audio) => _audio = audio;
 
   void startFaceDetection() {
     if (_disposed) return;
@@ -180,6 +185,12 @@ class CameraFaceManager {
     }
     return Container(color: Colors.black);
   }
+
+  /// Sensor aspect ratio (landscape, e.g. 4/3) - for cropping the preview
+  /// into a small self-view tile.
+  double get previewAspectRatio =>
+      _cameraInitialized && _cameraController.value.isInitialized
+          ? _cameraController.value.aspectRatio : 4 / 3;
 
   bool get faceDetected        => _faceDetected;
   bool get showingFaceWarning  => _showingFaceWarning;
@@ -269,7 +280,7 @@ class CameraFaceManager {
       _faceDetectionTimer?.cancel();
       _stopImageStream();
     } catch (e) {
-      if (kDebugMode) print('Face detection error: $e');
+      if (kDebugMode) appLog('Face detection error: $e');
     }
   }
 
@@ -304,7 +315,7 @@ class CameraFaceManager {
     if (_disposed || _lastFaceDetectedTime == null) return;
     final secs = DateTime.now().difference(_lastFaceDetectedTime!).inSeconds;
     if (kDebugMode && secs > 0 && secs % 30 == 0) {
-      print('No face detected for $secs seconds');
+      appLog('No face detected for $secs seconds');
     }
     if (!_faceDetected && secs > 10 && !_showingFaceWarning) {
       _showingFaceWarning = true;

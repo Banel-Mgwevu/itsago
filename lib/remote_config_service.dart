@@ -14,9 +14,10 @@ class RemoteConfigService {
       'cv_builder_enabled': true,
       'ai_coach_enabled': true,
       'maintenance_mode': false,
+      // Live talking-avatar interviewer (Anam). Turn off here to fall
+      // back to the voice-only interviewer without an app update.
+      'avatar_interviewer_enabled': true,
       'maintenance_message': 'App is under maintenance. Back soon!',
-      'claude_api_key': '',
-      'gemini_api_key': '',
     });
     try {
       await _rc.fetchAndActivate();
@@ -29,10 +30,10 @@ class RemoteConfigService {
   static int get aiCoachDailyLimit => _rc.getInt('ai_coach_daily_limit');
   static bool get cvBuilderEnabled => _rc.getBool('cv_builder_enabled');
   static bool get aiCoachEnabled => _rc.getBool('ai_coach_enabled');
+  static bool get avatarInterviewerEnabled =>
+      _rc.getBool('avatar_interviewer_enabled');
   static bool get maintenanceMode => _rc.getBool('maintenance_mode');
   static String get maintenanceMessage => _rc.getString('maintenance_message');
-  static String get claudeApiKey => _rc.getString('claude_api_key');
-  static String get geminiApiKey => _rc.getString('gemini_api_key');
   static bool get showAnnouncement => _rc.getBool('show_announcement');
   static String get announcementMessage => _rc.getString('announcement_message');
 }

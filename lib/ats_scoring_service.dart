@@ -1,6 +1,4 @@
-﻿import 'package:http/http.dart' as http;
 import 'dart:convert';
-import 'app_config.dart';
 import 'cloud_function_service.dart';
 
 class ATSScoringService {
@@ -50,6 +48,61 @@ class ATSScoringService {
     } catch (_) {}
     return ATSScore.failed();
   }
+
+  /// Scores the ORIGINAL and the REVAMPED CV together, in one request,
+  /// against the same rubric - so the before/after numbers are measured
+  /// the same way and the improvement shown is real. Returns null if
+  /// scoring fails; callers then hide the comparison rather than show
+  /// made-up numbers.
+  static Future<({ATSScore before, ATSScore after})?> compare({
+    required String originalCv,
+    required String revampedCv,
+    String jobTitle = '',
+  }) async {
+    final role = jobTitle.trim().isEmpty ? 'their target role' : '"$jobTitle"';
+    final prompt =
+      'You are an expert ATS (Applicant Tracking System) analyst. Score two '
+      'versions of the same person\'s CV for $role, using EXACTLY the same '
+      'rubric for both, as a recruiter\'s screening system would.\n\n'
+      'ORIGINAL CV:\n$originalCv\n\n'
+      'REVAMPED CV:\n$revampedCv\n\n'
+      'Rubric (apply identically to both):\n'
+      '- Relevant keywords and skills for the role (30%)\n'
+      '- Quantified achievements - numbers, percentages, impact (25%)\n'
+      '- Relevant experience depth and clarity (20%)\n'
+      '- Structure and ATS parseability - clear sections, consistent dates (15%)\n'
+      '- Summary/headline quality (10%)\n'
+      'Be honest and consistent: a weak CV scores 30-45, a solid one 60-75, '
+      'an excellent one 80+. Do not inflate the revamped score - only credit '
+      'improvements that are actually present in its text.\n\n'
+      'Return ONLY valid JSON with no markdown:\n'
+      '{"before":{"score":<0-100>,"summary":"<1 sentence>"},'
+      '"after":{"score":<0-100>,"summary":"<1 sentence>",'
+      '"keywordsFound":["<keyword>"],"keywordsMissing":["<keyword>"],'
+      '"strengths":["<specific strength>"],"quickWins":["<one actionable fix>"]}}';
+
+    try {
+      final res = await CloudFunctionService.callClaude(
+        model: 'claude-haiku-4-5-20251001',
+        maxTokens: 700,
+        messages: [{'role': 'user', 'content': prompt}],
+      );
+      final raw   = CloudFunctionService.extractText(res);
+      final clean = raw.replaceAll(RegExp(r'```[a-z]*'), '').replaceAll('```', '').trim();
+      final data  = jsonDecode(clean) as Map<String, dynamic>;
+      final b = Map<String, dynamic>.from(data['before'] as Map);
+      final a = Map<String, dynamic>.from(data['after'] as Map);
+      ATSScore build(Map<String, dynamic> j) {
+        final s = (j['score'] as num).toInt().clamp(0, 100);
+        return ATSScore.fromJson({...j, 'score': s, 'grade': gradeFor(s)});
+      }
+      return (before: build(b), after: build(a));
+    } catch (_) {}
+    return null;
+  }
+
+  static String gradeFor(int s) => s >= 85 ? 'EXCELLENT'
+      : s >= 72 ? 'STRONG' : s >= 58 ? 'GOOD' : s >= 45 ? 'FAIR' : 'WEAK';
 }
 
 class ATSScore {

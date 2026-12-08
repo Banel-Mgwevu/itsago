@@ -1,3 +1,4 @@
+import 'app_log.dart';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
@@ -5,16 +6,13 @@ import 'dart:io' show Platform;
 import 'package:flutter/gestures.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'purchase_service.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'app_theme.dart';
-import 'main.dart';
 import 'terms_screen.dart';
 import 'privacy_policy_detail_screen.dart';
 import 'main_menu_screen.dart';
-import 'onboarding_screen.dart';
 
 class AuthScreen extends StatefulWidget {
   final List<CameraDescription> cameras;
@@ -52,7 +50,7 @@ class _AuthScreenState extends State<AuthScreen>
     // checks for an existing session; it doesn't show any UI or count
     // as a real sign-in attempt, so it's safe to fire and forget here.
     _googleSignIn.signInSilently().catchError((e) {
-      if (kDebugMode) print('GoogleSignIn warm-up (expected to often fail): $e');
+      if (kDebugMode) appLog('GoogleSignIn warm-up (expected to often fail): $e');
       return null;
     });
   }
@@ -95,7 +93,7 @@ class _AuthScreenState extends State<AuthScreen>
               .set(profile, SetOptions(merge: true));
         }
       } catch (e) {
-        if (kDebugMode) print('Profile sync failed (non-fatal): $e');
+        if (kDebugMode) appLog('Profile sync failed (non-fatal): $e');
       }
       await prefs.remove('pending_profile_data');
     }
@@ -109,7 +107,7 @@ class _AuthScreenState extends State<AuthScreen>
     try {
       final acct = await _googleSignIn.signIn();
       if (acct == null) {
-        print('Google sign-in: signIn() returned null (user cancelled, or a transient plugin hiccup)');
+        appLog('Google sign-in: signIn() returned null (user cancelled, or a transient plugin hiccup)');
         setState(() => _loadingProvider = null);
         return;
       }
@@ -119,7 +117,7 @@ class _AuthScreenState extends State<AuthScreen>
           accessToken: auth.accessToken, idToken: auth.idToken));
       await _completeSignIn(cred.user);
     } catch (e) {
-      print('Google sign-in error: $e');
+      appLog('Google sign-in error: $e');
       if (mounted) {
         setState(() => _loadingProvider = null);
         _err('SIGN-IN FAILED',
@@ -145,13 +143,13 @@ class _AuthScreenState extends State<AuthScreen>
         if (mounted) setState(() => _loadingProvider = null);
         return; // user closed the Apple sheet
       }
-      print('Apple sign-in FirebaseAuthException: code=${e.code} message=${e.message}');
+      appLog('Apple sign-in FirebaseAuthException: code=${e.code} message=${e.message}');
       if (mounted) {
         setState(() => _loadingProvider = null);
         _err('SIGN-IN FAILED', 'Could not sign in with Apple. Please try again.');
       }
     } catch (e) {
-      print('Apple sign-in error: $e');
+      appLog('Apple sign-in error: $e');
       if (mounted) {
         setState(() => _loadingProvider = null);
         _err('SIGN-IN FAILED', 'Could not sign in with Apple. Please try again.');
@@ -173,14 +171,14 @@ class _AuthScreenState extends State<AuthScreen>
         if (mounted) setState(() => _loadingProvider = null);
         return;
       }
-      print('Microsoft sign-in FirebaseAuthException: code=${e.code} message=${e.message}');
+      appLog('Microsoft sign-in FirebaseAuthException: code=${e.code} message=${e.message}');
       if (mounted) {
         setState(() => _loadingProvider = null);
         _err('SIGN-IN FAILED',
           'Could not sign in with Microsoft. Please try again.');
       }
     } catch (e) {
-      print('Microsoft sign-in error: $e');
+      appLog('Microsoft sign-in error: $e');
       if (mounted) {
         setState(() => _loadingProvider = null);
         _err('SIGN-IN FAILED',
@@ -211,12 +209,12 @@ class _AuthScreenState extends State<AuthScreen>
         Positioned(top: -55, right: -55,
           child: Container(width: 140, height: 140,
             decoration: BoxDecoration(shape: BoxShape.circle,
-              color: AppColors.amber.withOpacity(0.12),
+              color: AppColors.amber.withValues(alpha: 0.12),
               border: Border.all(
-                color: AppColors.amber.withOpacity(0.25), width: 1.5)))),
+                color: AppColors.amber.withValues(alpha: 0.25), width: 1.5)))),
         Positioned(bottom: -35, left: -35,
           child: Container(width: 100, height: 70,
-            color: AppColors.blue.withOpacity(0.08))),
+            color: AppColors.blue.withValues(alpha: 0.08))),
         Positioned(top: 185, left: 20,
           child: Container(width: 8, height: 8, color: AppColors.red)),
         Positioned(bottom: 185, right: 28,

@@ -20,7 +20,7 @@ android {
         applicationId = "com.itsago.interviewai"
         minSdkVersion flutter.minSdkVersion
         targetSdk = 36
-        versionCode = 47
+        versionCode = 52
         versionName flutter.versionName
     }
     signingConfigs {

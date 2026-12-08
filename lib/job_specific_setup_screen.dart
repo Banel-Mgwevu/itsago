@@ -2,7 +2,6 @@
 import 'package:camera/camera.dart';
 import 'app_theme.dart';
 import 'loading_screen.dart';
-import 'app_config.dart';
 import 'paywall.dart';
 
 class JobSpecificSetupScreen extends StatefulWidget {
@@ -87,7 +86,7 @@ class _JobSpecificSetupScreenState extends State<JobSpecificSetupScreen>
         interviewStyle:     'friendly',
         questionCategories: const ['behavioural','situational','values','strength'],
         company:            company,
-        apiKey:             AppConfig.geminiApiKey),
+        ),
       transitionsBuilder: (_, a, __, child) => SlideTransition(
         position: Tween<Offset>(begin: const Offset(1, 0), end: Offset.zero)
             .animate(CurvedAnimation(parent: a, curve: Curves.easeOut)),
@@ -171,11 +170,11 @@ class _JobSpecificSetupScreenState extends State<JobSpecificSetupScreen>
           Positioned(top: -40, right: -40,
             child: Container(width: 120, height: 120,
               decoration: BoxDecoration(shape: BoxShape.circle,
-                color: AppColors.red.withOpacity(0.08),
-                border: Border.all(color: AppColors.red.withOpacity(0.18), width: 1.5)))),
+                color: AppColors.red.withValues(alpha: 0.08),
+                border: Border.all(color: AppColors.red.withValues(alpha: 0.18), width: 1.5)))),
           Positioned(bottom: 60, left: -30,
             child: Container(width: 80, height: 60,
-              color: AppColors.blue.withOpacity(0.05))),
+              color: AppColors.blue.withValues(alpha: 0.05))),
 
           SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 24, 16, 32),
@@ -188,13 +187,13 @@ class _JobSpecificSetupScreenState extends State<JobSpecificSetupScreen>
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topLeft, end: Alignment.bottomRight,
-                    colors: [AppColors.red, AppColors.red.withOpacity(0.75)]),
+                    colors: [AppColors.red, AppColors.red.withValues(alpha: 0.75)]),
                   border: Border.all(color: AppColors.ink, width: 2),
                   boxShadow: const [AppShadows.hard4]),
                 padding: const EdgeInsets.all(16),
                 child: Row(children: [
                   Container(width: 44, height: 44,
-                    decoration: BoxDecoration(color: Colors.white.withOpacity(0.18),
+                    decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.18),
                       border: Border.all(color: Colors.white, width: 1.5)),
                     child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 22)),
                   const SizedBox(width: 12),

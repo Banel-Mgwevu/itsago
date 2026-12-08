@@ -1,3 +1,4 @@
+import 'app_log.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -24,7 +25,7 @@ class AnswerRecorder {
   Future<void> start({void Function(double dbfs)? onAmplitude}) async {
     try {
       if (!await _rec.hasPermission()) {
-        print('ðŸŽ™ï¸ AnswerRecorder: no mic permission');
+        appLog('ðŸŽ™ï¸ AnswerRecorder: no mic permission');
         return;
       }
       final dir = await getTemporaryDirectory();
@@ -38,19 +39,19 @@ class AnswerRecorder {
         path: _path!,
       );
       _recording = true;
-      print('ðŸŽ™ï¸ AnswerRecorder: recording started -> $_path');
+      appLog('ðŸŽ™ï¸ AnswerRecorder: recording started -> $_path');
       if (onAmplitude != null) {
         _ampSub = _rec
             .onAmplitudeChanged(const Duration(milliseconds: 300))
             .listen((a) {
           // Live mic level: silence is around -160 to -45 dBFS,
           // normal speech is around -30 to -10 dBFS.
-          print('\u{1F399}\u{FE0F} mic level: ${a.current.toStringAsFixed(1)} dBFS');
+          appLog('\u{1F399}\u{FE0F} mic level: ${a.current.toStringAsFixed(1)} dBFS');
           onAmplitude(a.current);
         });
       }
     } catch (e) {
-      print('ðŸŽ™ï¸ AnswerRecorder: start failed: $e');
+      appLog('ðŸŽ™ï¸ AnswerRecorder: start failed: $e');
       _recording = false;
     }
   }
@@ -65,14 +66,14 @@ class AnswerRecorder {
     _recording = false;
     try {
       final savedPath = await _rec.stop();
-      print('\u{1F399}\u{FE0F} AnswerRecorder: stopped, transcribing in cloud...');
+      appLog('\u{1F399}\u{FE0F} AnswerRecorder: stopped, transcribing in cloud...');
       final path = savedPath ?? _path;
       if (path == null) return '';
       final file = File(path);
       if (!await file.exists()) return '';
 
       final bytes = await file.readAsBytes();
-      print('\u{1F399}\u{FE0F} AnswerRecorder: WAV file is ${bytes.length} bytes '
+      appLog('\u{1F399}\u{FE0F} AnswerRecorder: WAV file is ${bytes.length} bytes '
           '(~${(bytes.length / 32000).toStringAsFixed(1)}s of audio)');
 
       // Decisive diagnostic: scan the recorded PCM for its loudest sample.
@@ -86,18 +87,18 @@ class AnswerRecorder {
         if (abs > peak) peak = abs;
       }
       final peakPct = (peak / 32768 * 100).toStringAsFixed(1);
-      print('\u{1F399}\u{FE0F} AnswerRecorder: peak sample $peak / 32768 ($peakPct% of full scale)');
+      appLog('\u{1F399}\u{FE0F} AnswerRecorder: peak sample $peak / 32768 ($peakPct% of full scale)');
       if (peak < 500) {
-        print('\u{1F399}\u{FE0F} \u26A0\uFE0F AUDIO IS SILENT - the microphone fed the recorder '
+        appLog('\u{1F399}\u{FE0F} \u26A0\uFE0F AUDIO IS SILENT - the microphone fed the recorder '
             'no sound. Something else is holding the mic.');
       } else {
-        print('\u{1F399}\u{FE0F} \u2705 Audio contains real sound - if the transcript is still '
+        appLog('\u{1F399}\u{FE0F} \u2705 Audio contains real sound - if the transcript is still '
             'empty, the problem is in the cloud/API side.');
       }
       if (bytes.length < 32000) {
         // Under ~1 second of 16kHz mono audio - the recorder captured
         // essentially nothing, so don't waste a cloud call.
-        print('\u{1F399}\u{FE0F} AnswerRecorder: recording too small - mic captured no audio');
+        appLog('\u{1F399}\u{FE0F} AnswerRecorder: recording too small - mic captured no audio');
         try { await file.delete(); } catch (_) {}
         return '';
       }
@@ -117,10 +118,11 @@ class AnswerRecorder {
         sampleRate: sampleRate,
         encoding: 'WAV',
       );
-      print('\u{1F399}\u{FE0F} AnswerRecorder: cloud transcript: "$transcript"');
+      // Never log the transcript itself - it's the user's personal answer.
+      appLog('AnswerRecorder: cloud transcript received (${transcript.length} chars)');
       return transcript;
     } catch (e) {
-      print('\u{1F399}\u{FE0F} AnswerRecorder: transcription failed: $e');
+      appLog('\u{1F399}\u{FE0F} AnswerRecorder: transcription failed: $e');
       return '';
     }
   }

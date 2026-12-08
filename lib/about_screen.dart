@@ -172,8 +172,8 @@ class _AboutScreenState extends State<AboutScreen>
     Row(children: [
       Container(width: 32, height: 32,
         decoration: BoxDecoration(
-          color: color.withOpacity(0.1),
-          border: Border.all(color: color.withOpacity(0.3), width: 1)),
+          color: color.withValues(alpha: 0.1),
+          border: Border.all(color: color.withValues(alpha: 0.3), width: 1)),
         child: Icon(icon, size: 14, color: color)),
       const SizedBox(width: 10),
       Text(text, style: AppText.body.copyWith(

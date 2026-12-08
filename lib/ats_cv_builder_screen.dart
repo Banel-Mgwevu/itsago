@@ -1,4 +1,6 @@
-﻿import 'dart:convert';
+import 'dart:convert';
+import 'app_log.dart';
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -8,27 +10,19 @@ import 'store_config.dart';
 import 'analytics_service.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:archive/archive.dart';
-import 'package:http/http.dart' as http;
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
-import 'app_config.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'app_theme.dart';
 import 'ats_scoring_service.dart';
 import 'cv_storage_service.dart';
-import 'popia_consent_dialog.dart';
-import 'main.dart';
+import 'cv_documents.dart';
 import 'cv_library_screen.dart';
 import 'cloud_function_service.dart';
-import 'remote_config_service.dart';
-import 'purchase_service.dart';
 import 'review_service.dart';
-import 'notification_service.dart';
 
 enum _S { privacy, upload, processing, gapQA, generating, designPicker, download, success }
 
@@ -75,7 +69,7 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
   final TextEditingController _answerCtrl = TextEditingController();
   String _processingMsg = 'Reading your CV...';
   double _genProgress   = 0.0;
-  static const _designNames = ['EXECUTIVE', 'SPECTRUM', 'MINIMAL', 'GRID', 'UBUNTU', 'VIVID'];
+  static const _designNames = CvDocuments.designNames;
 
   /// Free "Build your CV" path: 4 designs. Revamp (premium): all 6.
   static const _freeDesigns = [0, 2, 3, 4]; // Executive, Minimal, Grid, Ubuntu
@@ -84,6 +78,10 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
   String? _docErrorType;
   int _savedCount = 0;
   String? _docErrorMsg;
+
+  /// This CV's entry in My CVs once saved. Picking another design updates
+  /// that entry instead of adding a duplicate.
+  String? _savedCvId;
 
   static const _sessionKey = 'ats_last_session';
 
@@ -94,6 +92,7 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
         'optimized':     _optimized,
         'extracted':     _extracted,
         'selectedDesign': _selectedDesign,
+        'savedCvId':     _savedCvId,
       });
       await prefs.setString(_sessionKey, session);
     } catch (_) {}
@@ -113,18 +112,19 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
         _optimized      = opt;
         _extracted      = ext ?? {};
         _selectedDesign = des;
-        _state          = _S.designPicker;
+        _savedCvId      = data['savedCvId'] as String?;
+        _state          = _S.generating;
+        _genProgress    = 0.0;
       });
+      // The PDFs aren't stored in the session - rebuild them locally (no
+      // AI call) so download/share work again. Without this the designs
+      // showed but every download button silently did nothing.
+      await _renderDesigns(const [0, 1, 2, 3, 4, 5]);
+      if (mounted) setState(() => _state = _S.designPicker);
       return true;
     } catch (_) { return false; }
   }
 
-  Future<void> _clearSession() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_sessionKey);
-    } catch (_) {}
-  }
 
   Future<void> _init() async {
     if (_freeBuild) {
@@ -161,10 +161,11 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
     return PopScope(
       canPop: _state == _S.privacy || _state == _S.upload ||
           (_freeBuild && (_state == _S.designPicker || _state == _S.generating)),
-      onPopInvoked: (didPop) {
+      onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
-          if (_state == _S.success)           setState(() => _state = _S.download);
-          else if (_state == _S.download)     setState(() => _state = _S.designPicker);
+          if (_state == _S.success) {
+            setState(() => _state = _S.download);
+          } else if (_state == _S.download)     setState(() => _state = _S.designPicker);
           else if (_state == _S.designPicker) setState(() => _state = _S.upload);
           else if (_state == _S.gapQA)        setState(() => _state = _S.upload);
           else if (_state == _S.generating)   setState(() => _state = _S.upload);
@@ -368,7 +369,7 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
           onTap: _pickFile,
           child: Container(width: double.infinity, height: 160,
             decoration: BoxDecoration(
-              color: _file != null ? AppColors.blue.withOpacity(0.04) : AppColors.white,
+              color: _file != null ? AppColors.blue.withValues(alpha: 0.04) : AppColors.white,
               border: Border.all(color: _file != null ? AppColors.blue : AppColors.dim, width: _file != null ? 3 : 2)),
             child: _file != null ? _filePreview() : _dropZoneEmpty())),
         if (_file != null) ...[
@@ -469,7 +470,7 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(q.required ? 'MISSING FROM YOUR CV' : 'QUICK QUESTION', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: q.required ? Colors.white : AppColors.ink, letterSpacing: 1)),
                   Text(q.required ? 'This is required to complete your CV' : 'Optional - skip if you prefer',
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: q.required ? Colors.white.withOpacity(0.85) : AppColors.ink.withOpacity(0.6))),
+                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: q.required ? Colors.white.withValues(alpha: 0.85) : AppColors.ink.withValues(alpha: 0.6))),
                 ]),
               ])),
             Padding(padding: const EdgeInsets.all(20),
@@ -514,7 +515,7 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
           ])),
         const SizedBox(height: 20),
         Container(width: double.infinity, padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: AppColors.amber.withOpacity(0.08), border: Border.all(color: AppColors.amber, width: 2)),
+          decoration: BoxDecoration(color: AppColors.amber.withValues(alpha: 0.08), border: Border.all(color: AppColors.amber, width: 2)),
           child: Row(children: [
             Icon(Icons.info_outline, color: AppColors.blue, size: 18),
             const SizedBox(width: 10),
@@ -607,7 +608,7 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
                 _cvCardPreview(i),
                 Container(width: double.infinity,
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  color: isSelected ? AppColors.blue.withOpacity(0.06) : AppColors.mist,
+                  color: isSelected ? AppColors.blue.withValues(alpha: 0.06) : AppColors.mist,
                   child: Row(children: [
                     Text(isSelected ? 'SELECTED  -  TAP AGAIN FOR FULL PREVIEW' : 'TAP TO SELECT THIS DESIGN',
                       style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: isSelected ? AppColors.blue : AppColors.dim, letterSpacing: 0.8)),
@@ -671,7 +672,7 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
         const SizedBox(height: 4),
         Wrap(spacing: 6, runSpacing: 4, children: _list('skills').take(6).map((s) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-          color: lightGreen.withOpacity(0.15),
+          color: lightGreen.withValues(alpha: 0.15),
           child: Text(s, style: TextStyle(fontSize: 9, color: green, fontWeight: FontWeight.w600)))).toList()),
       ],
     ]));
@@ -687,9 +688,9 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(_s('name').toUpperCase(), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 2)),
           const SizedBox(height: 3),
-          if (_s('headline').isNotEmpty) Text(_s('headline'), style: TextStyle(fontSize: 11, color: Colors.white.withOpacity(0.85), fontWeight: FontWeight.w500)),
+          if (_s('headline').isNotEmpty) Text(_s('headline'), style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.85), fontWeight: FontWeight.w500)),
           const SizedBox(height: 4),
-          Text([_s('email'), _s('phone')].where((v) => v.isNotEmpty).join('  .  '), style: TextStyle(fontSize: 9, color: Colors.white.withOpacity(0.7))),
+          Text([_s('email'), _s('phone')].where((v) => v.isNotEmpty).join('  .  '), style: TextStyle(fontSize: 9, color: Colors.white.withValues(alpha: 0.7))),
         ])),
       Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (_s('summary').isNotEmpty) ...[
@@ -720,7 +721,7 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
           if (_s('headline').isNotEmpty) Text(_s('headline'), style: TextStyle(fontSize: 11, color: gold, fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
           Text([_s('email'), _s('phone'), _s('location')].where((v) => v.isNotEmpty).join('  -  '),
-            style: TextStyle(fontSize: 10, color: Colors.white.withOpacity(0.7))),
+            style: TextStyle(fontSize: 10, color: Colors.white.withValues(alpha: 0.7))),
         ])),
       Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (_s('summary').isNotEmpty) ...[
@@ -761,7 +762,7 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
           Text('SKILLS', style: TextStyle(fontSize: 7, fontWeight: FontWeight.w900, color: teal, letterSpacing: 1)),
           const SizedBox(height: 4),
           ..._list('skills').take(5).map((s) => Padding(padding: const EdgeInsets.only(bottom: 3),
-            child: Text(s, style: TextStyle(fontSize: 8, color: Colors.white.withOpacity(0.8)), maxLines: 1, overflow: TextOverflow.ellipsis))),
+            child: Text(s, style: TextStyle(fontSize: 8, color: Colors.white.withValues(alpha: 0.8)), maxLines: 1, overflow: TextOverflow.ellipsis))),
         ])),
       Expanded(child: Padding(padding: const EdgeInsets.all(12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -809,13 +810,13 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(_s('name').toUpperCase(), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 1.5)),
             const SizedBox(height: 3), Container(width: 30, height: 2, color: red), const SizedBox(height: 4),
-            if (_s('headline').isNotEmpty) Text(_s('headline'), style: TextStyle(fontSize: 10, color: Colors.white.withOpacity(0.7))),
+            if (_s('headline').isNotEmpty) Text(_s('headline'), style: TextStyle(fontSize: 10, color: Colors.white.withValues(alpha: 0.7))),
           ])),
           const SizedBox(width: 10),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (_s('email').isNotEmpty)    Text(_s('email'),    style: TextStyle(fontSize: 9, color: Colors.white.withOpacity(0.7))),
-            if (_s('phone').isNotEmpty)    Text(_s('phone'),    style: TextStyle(fontSize: 9, color: Colors.white.withOpacity(0.7))),
-            if (_s('location').isNotEmpty) Text(_s('location'), style: TextStyle(fontSize: 9, color: Colors.white.withOpacity(0.7))),
+            if (_s('email').isNotEmpty)    Text(_s('email'),    style: TextStyle(fontSize: 9, color: Colors.white.withValues(alpha: 0.7))),
+            if (_s('phone').isNotEmpty)    Text(_s('phone'),    style: TextStyle(fontSize: 9, color: Colors.white.withValues(alpha: 0.7))),
+            if (_s('location').isNotEmpty) Text(_s('location'), style: TextStyle(fontSize: 9, color: Colors.white.withValues(alpha: 0.7))),
           ]),
         ])),
       Padding(padding: const EdgeInsets.all(14), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -846,7 +847,6 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
 
   Widget _downloadUI() {
     final labels   = ['Executive', 'Spectrum', 'Minimal', 'Grid', 'Ubuntu', 'Vivid'];
-    final atsScore = _optimized['atsScore'];
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -866,7 +866,7 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
         Text('YOUR CV PREVIEW', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: AppColors.ink, letterSpacing: 2)),
         const SizedBox(height: 10),
         Container(width: double.infinity,
-          decoration: BoxDecoration(color: Colors.white, border: Border.all(color: AppColors.ink, width: 2), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 6, offset: const Offset(0, 3))]),
+          decoration: BoxDecoration(color: Colors.white, border: Border.all(color: AppColors.ink, width: 2), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 6, offset: const Offset(0, 3))]),
           child: _cvCardPreview(_selectedDesign)),
         const SizedBox(height: 24),
         Text('SAVE & SEND YOUR CV', style: AppText.title.copyWith(color: AppColors.blue, letterSpacing: 2)),
@@ -876,79 +876,7 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
         _dlOption(Icons.description,    'SAVE AS WORD (.DOCX)', 'Best if you want to make personal edits first', AppColors.blue, _downloadWord),
         const SizedBox(height: 20),
 
-        // - TRANSFORMATION SCORE -
-        Builder(builder: (ctx) {
-          final before = int.tryParse(_extracted['currentATSScore']?.toString() ?? '45') ?? 45;
-          final after  = int.tryParse(atsScore?.toString() ?? '80') ?? 80;
-          final gain   = after - before;
-          final percentile = after >= 90 ? 5 : after >= 80 ? 12 : after >= 70 ? 25 : after >= 60 ? 40 : 55;
-          final gainColor  = gain > 0 ? AppColors.blue : AppColors.red;
-          return Container(width: double.infinity,
-            decoration: BoxDecoration(color: AppColors.ink, border: AppBorders.ink2, boxShadow: [AppShadows.hard4]),
-            child: Column(children: [
-              // Header
-              Container(width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                color: AppColors.blue,
-                child: Row(children: [
-                  const Icon(Icons.trending_up_rounded, color: Colors.white, size: 20),
-                  const SizedBox(width: 10),
-                  Text('YOUR CV TRANSFORMATION', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 1.5)),
-                ])),
-              // Before / After scores
-              Padding(padding: const EdgeInsets.all(20), child: Column(children: [
-                Row(children: [
-                  // Before
-                  Expanded(child: Column(children: [
-                    Text('BEFORE', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: AppColors.dim, letterSpacing: 2)),
-                    const SizedBox(height: 8),
-                    Container(width: 72, height: 72,
-                      decoration: BoxDecoration(color: AppColors.red, border: Border.all(color: Colors.white24, width: 2)),
-                      child: Center(child: Text('$before', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: Colors.white)))),
-                    const SizedBox(height: 6),
-                    Container(width: double.infinity, height: 8, margin: const EdgeInsets.symmetric(horizontal: 4),
-                      decoration: BoxDecoration(color: Colors.white12, borderRadius: BorderRadius.circular(4)),
-                      child: FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: before / 100,
-                        child: Container(decoration: BoxDecoration(color: AppColors.red, borderRadius: BorderRadius.circular(4))))),
-                  ])),
-                  // Arrow + gain
-                  Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Column(children: [
-                    Icon(Icons.arrow_forward_rounded, color: AppColors.amber, size: 28),
-                    const SizedBox(height: 4),
-                    Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      color: gainColor,
-                      child: Text(gain > 0 ? '+$gain' : '$gain',
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: Colors.white))),
-                  ])),
-                  // After
-                  Expanded(child: Column(children: [
-                    Text('AFTER', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: AppColors.amber, letterSpacing: 2)),
-                    const SizedBox(height: 8),
-                    Container(width: 72, height: 72,
-                      decoration: BoxDecoration(color: AppColors.blue, border: Border.all(color: AppColors.amber, width: 2)),
-                      child: Center(child: Text('$after', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: Colors.white)))),
-                    const SizedBox(height: 6),
-                    Container(width: double.infinity, height: 8, margin: const EdgeInsets.symmetric(horizontal: 4),
-                      decoration: BoxDecoration(color: Colors.white12, borderRadius: BorderRadius.circular(4)),
-                      child: FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: after / 100,
-                        child: Container(decoration: BoxDecoration(color: AppColors.blue, borderRadius: BorderRadius.circular(4))))),
-                  ])),
-                ]),
-                const SizedBox(height: 16),
-                // Percentile banner
-                Container(width: double.infinity, padding: const EdgeInsets.all(14),
-                  color: AppColors.amber,
-                  child: Column(children: [
-                    Text('YOU ARE NOW IN THE TOP $percentile% OF APPLICANTS',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: AppColors.ink, letterSpacing: 0.5), textAlign: TextAlign.center),
-                    const SizedBox(height: 4),
-                    Text('Your CV went from $before% to $after% - recruiters will notice.',
-                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: AppColors.ink.withOpacity(0.7)), textAlign: TextAlign.center),
-                  ])),
-              ])),
-            ]));
-        }),
-
-        const SizedBox(height: 20),
+        if (_hasScores) ...[_transformationCard(), const SizedBox(height: 20)],
 
         // - SHARE BUTTONS -
         GestureDetector(onTap: _share,
@@ -1038,7 +966,6 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
       // Find when the oldest one expires
       recent.sort();
       final nextUnlock = recent.first.add(const Duration(days: 7));
-      final daysLeft   = nextUnlock.difference(now).inDays + 1;
       final hoursLeft  = nextUnlock.difference(now).inHours;
       // Schedule reminder notification
       await _scheduleUnlockNotification(nextUnlock);
@@ -1111,15 +1038,15 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
       const details = NotificationDetails(android: android);
       // Cancel any existing unlock notification
       await notif.cancel(999);
-      final tz_loc = tz.local;
-      final scheduled = tz.TZDateTime.from(unlockTime, tz_loc);
+      final tzLoc = tz.local;
+      final scheduled = tz.TZDateTime.from(unlockTime, tzLoc);
       await notif.zonedSchedule(
         999,
         'Your CV uploads are back!',
         'You have 2 new CV uploads ready. Build your job-ready ATS CV now.',
         scheduled, details,
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle);
-    } catch (e) { print('Unlock notification failed: $e'); }
+    } catch (e) { appLog('Unlock notification failed: $e'); }
   }
 
   Future<void> _startProcessing() async {
@@ -1170,7 +1097,7 @@ class _ATSCVBuilderScreenState extends State<ATSCVBuilderScreen> {
   Future<void> _extractFromText(String text) async {
     final response = await CloudFunctionService.callClaude(
       model: _kClaudeModel, maxTokens: 2500,
-      messages: [{'role': 'user', 'content': 'CV content:\n\n' + text + '\n\n' + _extractPrompt}]);
+      messages: [{'role': 'user', 'content': 'CV content:\n\n$text\n\n$_extractPrompt'}]);
     _parseExtractionMap(response);
   }
 
@@ -1196,8 +1123,7 @@ Return ONLY valid JSON, no markdown:
     "education":[{"degree":"","institution":"","year":""}],
     "skills":[],"certifications":[],"achievements":[],"awards":[],"languages":[]
   },
-  "gaps":[{"field":"fieldName","question":"Specific question asking for exact details","required":false}],
-  "currentATSScore":45
+  "gaps":[{"field":"fieldName","question":"Specific question asking for exact details","required":false}]
 }
 IMPORTANT: Always extract certifications and achievements even if buried in the CV.
 EXPERIENCE FORMAT: For each role, write 3-4 short bullet points (not one paragraph) covering what the person actually did and achieved there - based only on what's in the document, never invented. If the source CV already has bullet points, split them out as-is. If it's written as a paragraph, break it into 3-4 separate bullet points at natural points (responsibilities, achievements, tools/skills used). If there's genuinely only enough detail for 1-2 bullets, that's fine - never pad with filler.
@@ -1205,16 +1131,6 @@ GRADUATE RULE: If the person has no formal work experience, look for and extract
 If email or phone is missing add required:true. CRITICAL: Be specific - for education ask qualification+institution+year, for experience ask jobtitle+company+duration, never ask vague questions like what is your background.
 Max 5 gaps. Return ONLY the JSON.''';
 
-  void _parseExtraction(http.Response res) {
-    if (res.statusCode != 200) throw Exception('API error ${res.statusCode}');
-    final body   = jsonDecode(res.body);
-    final raw    = (body['content'][0]['text'] as String).replaceAll('`json', '').replaceAll('`', '').trim();
-    final parsed = jsonDecode(raw);
-    if (parsed['error'] == 'NOT_CV') throw _NotCVException(parsed['documentType'] ?? 'Unknown', parsed['message'] ?? 'Not a CV');
-    _extracted   = parsed['extractedData'] ?? {};
-    final gapList = parsed['gaps'] as List<dynamic>? ?? [];
-    _gaps = gapList.map((g) => _Gap(field: g['field'] ?? '', question: g['question'] ?? '', required: g['required'] ?? false)).toList();
-  }
 
   void _parseExtractionMap(Map<String, dynamic> body) {
     final raw    = (body['content'][0]['text'] as String).replaceAll('`json', '').replaceAll('`', '').trim();
@@ -1312,23 +1228,42 @@ Max 5 gaps. Return ONLY the JSON.''';
           ]))));
   }
 
-  /// Free "Build your CV" path: no AI, no upload. Renders the 4 free
-  /// designs straight from the form data. Nothing is saved to the
-  /// Revamp session, so it never mixes with a premium CV.
+  /// PDF/Word generation for the current CV and chosen design.
+  CvDocuments get _docs => CvDocuments(_optimized, designIndex: _selectedDesign);
+  String _s(String k, [String fb = '']) => _docs.s(k, fb);
+  List<String> _list(String k) => _docs.list(k);
+  List<Map<String, dynamic>> _exp() => _docs.exp();
+  Uint8List _buildDocx() => _docs.docx();
+  List<Future<Uint8List> Function()> get _designGens =>
+      [for (var i = 0; i < CvDocuments.designCount; i++) () => _docs.pdf(i)];
+
+  /// Renders the given designs into [_pdfs] locally (no AI call). Slots
+  /// that aren't rendered stay empty. Progress runs from [from] to 1.0.
+  Future<void> _renderDesigns(List<int> which, {double from = 0.0}) async {
+    final gens = _designGens;
+    _pdfs
+      ..clear()
+      ..addAll(List<Uint8List>.filled(gens.length, Uint8List(0)));
+    for (int k = 0; k < which.length; k++) {
+      final i = which[k];
+      try {
+        _pdfs[i] = await gens[i]();
+      } catch (e) {
+        throw Exception('Design ${_designNames[i]} failed: $e');
+      }
+      if (!mounted) return;
+      setState(() => _genProgress = from + ((k + 1) / which.length) * (1 - from));
+      // Let the progress bar paint between the heavy PDF builds.
+      await Future.delayed(const Duration(milliseconds: 50));
+    }
+  }
+
+  /// "Build your CV" path: no AI, no upload. Renders the designs straight
+  /// from the form data. Kept out of the Revamp session so the two never mix.
   Future<void> _generateFreeDesigns() async {
     setState(() { _state = _S.generating; _genProgress = 0.0; });
     try {
-      final gens = [_execDesign, _spectrumDesign, _minimalDesign, _gridDesign, _ubuntuDesign, _vividDesign];
-      _pdfs
-        ..clear()
-        ..addAll(List<Uint8List>.filled(gens.length, Uint8List(0)));
-      for (int k = 0; k < _freeDesigns.length; k++) {
-        final i = _freeDesigns[k];
-        _pdfs[i] = await gens[i]();
-        if (!mounted) return;
-        setState(() => _genProgress = (k + 1) / _freeDesigns.length);
-        await Future.delayed(const Duration(milliseconds: 200));
-      }
+      await _renderDesigns(_freeDesigns);
       if (mounted) setState(() => _state = _S.designPicker);
     } catch (e) {
       _err('Could not create your CV designs: $e');
@@ -1339,74 +1274,95 @@ Max 5 gaps. Return ONLY the JSON.''';
     setState(() { _state = _S.generating; _genProgress = 0.0; });
     try {
       await _optimizeWithAI();
+      if (!mounted) return;
       setState(() => _genProgress = 0.08);
-      _pdfs.clear();
-      final gens = [_execDesign, _spectrumDesign, _minimalDesign, _gridDesign, _ubuntuDesign, _vividDesign];
-      for (int i = 0; i < gens.length; i++) {
-        try {
-          _pdfs.add(await gens[i]());
-          setState(() => _genProgress = 0.08 + ((i + 1) / 6) * 0.92);
-          await Future.delayed(const Duration(milliseconds: 200));
-        } catch (e) {
-          print('Design $i failed: $e');
-          throw Exception('Design ${_designNames[i]} failed: $e');
-        }
+      // Score the original and the revamped CV together, on one rubric,
+      // while the designs render - so before/after is a fair comparison.
+      final scoring = ATSScoringService.compare(
+        originalCv: _cvText(_extracted),
+        revampedCv: _cvText(_optimized),
+        jobTitle:   _s('headline'),
+      );
+      await _renderDesigns(const [0, 1, 2, 3, 4, 5], from: 0.08);
+      final scores = await scoring;
+      _optimized.removeWhere((k, _) => k.startsWith('score'));
+      if (scores != null) {
+        _optimized['scoreBefore']        = scores.before.score;
+        _optimized['scoreAfter']         = scores.after.score;
+        _optimized['scoreBeforeDetails'] = scores.before.toJson();
+        _optimized['scoreAfterDetails']  = scores.after.toJson();
       }
-      await _saveToFirebase();
+      _savedCvId = null; // a new revamp is a new CV
+      if (!mounted) return;
       setState(() => _state = _S.designPicker);
       _saveSession();
     } catch (e) { _err('Failed to generate CVs: $e'); }
   }
-  Future<void> _saveToFirebase() async {
+
+  /// CV content as text for scoring (without our own score fields).
+  String _cvText(Map<String, dynamic> m) => jsonEncode(Map.of(m)
+    ..removeWhere((k, _) => k.startsWith('score') || k == 'atsScore'));
+
+  int  get _scoreBefore => (_optimized['scoreBefore'] as num?)?.toInt() ?? 0;
+  int  get _scoreAfter  => (_optimized['scoreAfter']  as num?)?.toInt() ?? 0;
+  /// Only revamps that were fairly scored show a before/after comparison.
+  bool get _hasScores   => !_freeBuild &&
+      _optimized['scoreBefore'] != null && _optimized['scoreAfter'] != null;
+
+  ATSScore? _scoreFrom(String key) {
+    final m = _optimized[key];
+    if (m is! Map) return null;
+    try { return ATSScore.fromJson(Map<String, dynamic>.from(m)); }
+    catch (_) { return null; }
+  }
+
+  /// Saves the CV the person actually chose (that design's PDF + Word) to
+  /// My CVs. Runs when they pick a design. Picking another design later
+  /// updates the same entry rather than adding a duplicate.
+  Future<void> _saveToMyCvs() async {
     try {
       if (FirebaseAuth.instance.currentUser == null) return;
-      final originalBytes  = _file != null ? await _file!.readAsBytes() : null;
-      final optimisedPdf   = _pdfs.isNotEmpty ? _pdfs[0] : null;
-      final optimisedDocx = _optimized.isNotEmpty ? _buildDocx() : null;
-      final company        = _optimized['name'] as String? ?? 'My CV';
-      final jobTitle       = _optimized['headline'] as String? ?? '';
-    final beforeScoreVal = int.tryParse(_extracted['currentATSScore']?.toString() ?? '45') ?? 45;
-    final afterScoreVal  = int.tryParse(_optimized['atsScore']?.toString() ?? '80') ?? 80;
-      final consent = await CVStorageService.hasConsent();
-      if (!consent) await CVStorageService.recordConsent();
-      final before = ATSScore(score: beforeScoreVal, grade: beforeScoreVal >= 70 ? 'B' : 'C',
-        summary: 'Before optimisation', keywordsFound: [], keywordsMissing: [], strengths: [], weaknesses: [], quickWins: []);
-      final after  = ATSScore(score: afterScoreVal,  grade: afterScoreVal  >= 80 ? 'A' : 'B',
-        summary: 'After ITSAGO AI optimisation', keywordsFound: [], keywordsMissing: [], strengths: [], weaknesses: [], quickWins: []);
-      await CVStorageService.saveCVRecord(
-        company:          company,
-        jobTitle:         jobTitle,
-        beforeScore:      before,
-        afterScore:       after,
-        originalPdfBytes: originalBytes,
-        optimisedPdfBytes: optimisedPdf,
-        optimisedDocxBytes: optimisedDocx,
-        designIndex:      _selectedDesign,
-        cvName:           _optimized['name']     as String? ?? '',
-        cvHeadline:       _optimized['headline'] as String? ?? '',
-        cvSkills:         _list('skills').take(6).toList(),
-        cvSummary:        (_optimized['summary'] as String? ?? '').length > 150
-                          ? (_optimized['summary'] as String).substring(0, 150) + '...'
-                          : _optimized['summary'] as String? ?? '');
-    } catch (e) { print('Firebase CV save failed: $e'); }
+      final i = _selectedDesign;
+      if (i >= _pdfs.length || _pdfs[i].isEmpty) return;
+      if (!await CVStorageService.hasConsent()) {
+        await CVStorageService.recordConsent();
+      }
+      final pdf  = _pdfs[i];
+      final docx = _buildDocx();
+
+      final existing = _savedCvId;
+      if (existing != null &&
+          await CVStorageService.updateCVDesign(existing,
+              designIndex: i, optimisedPdfBytes: pdf, optimisedDocxBytes: docx)) {
+        return;
+      }
+
+      final summary = _s('summary');
+      _savedCvId = await CVStorageService.saveCVRecord(
+        company:            _s('name', 'My CV'),
+        jobTitle:           _s('headline'),
+        beforeScore:        _hasScores ? _scoreFrom('scoreBeforeDetails') : null,
+        afterScore:         _hasScores ? _scoreFrom('scoreAfterDetails')  : null,
+        originalPdfBytes:   (!_freeBuild && _file != null) ? await _file!.readAsBytes() : null,
+        optimisedPdfBytes:  pdf,
+        optimisedDocxBytes: docx,
+        designIndex:        i,
+        cvName:             _s('name'),
+        cvHeadline:         _s('headline'),
+        cvSkills:           _list('skills').take(6).toList(),
+        cvSummary:          summary.length > 150 ? '${summary.substring(0, 150)}...' : summary,
+        source:             _freeBuild ? 'build' : 'revamp',
+      );
+      if (!_freeBuild) _saveSession();
+    } catch (e) { appLog('Saving CV to My CVs failed: $e'); }
   }
 
   Future<void> _optimizeWithAI() async {
-    final answers = _gaps.where((g) => g.answer != null).map((g) => g.field + ': ' + (g.answer ?? '')).join('\n');
+    final answers = _gaps.where((g) => g.answer != null).map((g) => '${g.field}: ${g.answer ?? ''}').join('\n');
     final response = await CloudFunctionService.callClaude(
       model: _kClaudeModel, maxTokens: 2500,
       messages: [{'role': 'user', 'content':
-        'You are an ATS CV optimizer and expert CV writer. Rewrite this CV to maximise ATS score AND make the candidate sound strong, capable and confident.\n'
-        'Original data: ' + jsonEncode(_extracted) + '\n'
-        'Additional answers: ' + answers + '\n'
-        'Return ONLY valid JSON with these fields: name, headline, email, phone, location, linkedin, summary, experience, education, skills, certifications, achievements, awards, languages, atsScore.\n'
-        'EXPERIENCE FORMAT: Each experience entry must be {"title":"","company":"","duration":"","bullets":["","",""]} - 3 to 4 short, punchy bullet points per role, NOT a single paragraph. Rewrite existing bullets/description text into this bullet format, strengthening the wording, without inventing achievements that aren\'t supported by the original data or answers.\n'
-        'STRONGER LANGUAGE RULE: Rewrite weak, passive or vague phrasing into confident, ownership-taking language. Replace phrases like "responsible for", "helped with", "assisted in", "worked on", "involved in", "duties included" with strong verbs that show the person DID and OWNED the work: led, drove, delivered, built, managed, resolved, improved, launched, coordinated, achieved, streamlined, grew. Where the original data has a number, percentage, timeframe or scale (team size, budget, volume, time saved), keep and foreground it - numbers make someone sound stronger. Never invent numbers or achievements that are not supported by the original data or answers - strengthen the WORDING, not the facts.\n'
-        'CRITICAL: Preserve ALL certifications achievements and awards.\n'
-        'GRADUATE RULE: Use academic projects WIL volunteer for experience if no formal work.\n'
-        'SUMMARY RULE: Write a compelling, confident 2-3 sentence summary that sounds like a capable professional, not a job description - never leave blank.\n'
-        'HEADLINE RULE: Make the headline sound like a strong professional title/positioning statement, not just a job title copy-paste.\n'
-        'Use strong action verbs to start every bullet. Return ONLY the JSON.'}]);
+        'You are an ATS CV optimizer and expert CV writer. Rewrite this CV to maximise ATS score AND make the candidate sound strong, capable and confident.\nOriginal data: ${jsonEncode(_extracted)}\nAdditional answers: $answers\nReturn ONLY valid JSON with these fields: name, headline, email, phone, location, linkedin, summary, experience, education, skills, certifications, achievements, awards, languages.\nEXPERIENCE FORMAT: Each experience entry must be {"title":"","company":"","duration":"","bullets":["","",""]} - 3 to 4 short, punchy bullet points per role, NOT a single paragraph. Rewrite existing bullets/description text into this bullet format, strengthening the wording, without inventing achievements that aren\'t supported by the original data or answers.\nSTRONGER LANGUAGE RULE: Rewrite weak, passive or vague phrasing into confident, ownership-taking language. Replace phrases like "responsible for", "helped with", "assisted in", "worked on", "involved in", "duties included" with strong verbs that show the person DID and OWNED the work: led, drove, delivered, built, managed, resolved, improved, launched, coordinated, achieved, streamlined, grew. Where the original data has a number, percentage, timeframe or scale (team size, budget, volume, time saved), keep and foreground it - numbers make someone sound stronger. Never invent numbers or achievements that are not supported by the original data or answers - strengthen the WORDING, not the facts.\nCRITICAL: Preserve ALL certifications achievements and awards.\nGRADUATE RULE: Use academic projects WIL volunteer for experience if no formal work.\nSUMMARY RULE: Write a compelling, confident 2-3 sentence summary that sounds like a capable professional, not a job description - never leave blank.\nHEADLINE RULE: Make the headline sound like a strong professional title/positioning statement, not just a job title copy-paste.\nUse strong action verbs to start every bullet. Return ONLY the JSON.'}]);
 
 
     if (response['type'] == 'error') throw Exception('Optimization failed');
@@ -1414,238 +1370,6 @@ Max 5 gaps. Return ONLY the JSON.''';
     _optimized = jsonDecode(raw);
   }
 
-
-  String _s(String k, [String fb = '']) { final v = (_optimized[k] ?? fb).toString(); return v.replaceAll('\u2013', '-').replaceAll('\u2014', '-'); }
-  List<String> _list(String k) { final v = _optimized[k]; return v is List ? v.map((e) => e.toString()).toList() : []; }
-  List<Map<String, dynamic>> _exp() { final v = _optimized['experience']; if (v is! List) return []; return v.map((e) { final m = Map<String,dynamic>.from(e); m.forEach((k, val) { if (val is String) m[k] = val.replaceAll('\u2013', '-').replaceAll('\u2014', '-'); }); return m; }).toList(); }
-  List<Map<String, dynamic>> _edu() { final v = _optimized['education']; if (v is! List) return []; return v.map((e) { final m = Map<String,dynamic>.from(e); m.forEach((k, val) { if (val is String) m[k] = val.replaceAll('\u2013', '-').replaceAll('\u2014', '-'); }); return m; }).toList(); }
-  List<String> _bullets(Map<String, dynamic> exp) {
-    final b = exp['bullets'];
-    if (b is List && b.isNotEmpty) return b.map((e) => e.toString()).toList();
-    final d = exp['description'];
-    return d != null && d.toString().isNotEmpty ? [d.toString()] : [];
-  }
-  String _contact() => [_s('email'), _s('phone'), _s('location')].where((v) => v.isNotEmpty).join('  |  ');
-
-  Future<Uint8List> _execDesign() async {
-    const navy = PdfColor.fromInt(0xFF1C1C3A); const gold = PdfColor.fromInt(0xFFD4AF37);
-    const dark = PdfColor.fromInt(0xFF1A1A1A); const muted = PdfColor.fromInt(0xFF666666);
-    final doc = pw.Document();
-    doc.addPage(pw.MultiPage(pageFormat: PdfPageFormat.a4, margin: pw.EdgeInsets.zero, build: (ctx) => [
-      pw.Container(color: navy, padding: const pw.EdgeInsets.all(30), child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-        pw.Text(_s('name').toUpperCase(), style: pw.TextStyle(fontSize: 26, fontWeight: pw.FontWeight.bold, color: PdfColors.white, letterSpacing: 3)),
-        pw.SizedBox(height: 6), pw.Container(width: 60, height: 3, color: gold), pw.SizedBox(height: 8),
-        if (_s('headline').isNotEmpty) pw.Text(_s('headline'), style: pw.TextStyle(fontSize: 12, color: gold, fontWeight: pw.FontWeight.bold)),
-        pw.SizedBox(height: 10),
-        pw.Text(_contact(), style: pw.TextStyle(fontSize: 10, color: PdfColor(1,1,1,0.7))),
-        if (_s('linkedin').isNotEmpty) ...[pw.SizedBox(height: 4), pw.Text(_s('linkedin'), style: pw.TextStyle(fontSize: 9, color: PdfColor(1,1,1,0.54)))],
-      ])),
-      pw.Container(padding: const pw.EdgeInsets.all(30), child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-        if (_s('summary').isNotEmpty) ...[_eSec('PROFESSIONAL SUMMARY', gold, navy), pw.SizedBox(height: 8), pw.Text(_s('summary'), style: pw.TextStyle(fontSize: 11, color: dark, lineSpacing: 2)), pw.SizedBox(height: 20)],
-        if (_exp().isNotEmpty) ...[_eSec('PROFESSIONAL EXPERIENCE', gold, navy), pw.SizedBox(height: 10),
-          ..._exp().map((e) => pw.Container(margin: const pw.EdgeInsets.only(bottom: 16), child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            pw.Text(e['title'].toString().toUpperCase(), style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: dark)),
-            pw.SizedBox(height: 2),
-            pw.Text('${e['company']}  |  ${e['duration']}', style: pw.TextStyle(fontSize: 10, color: muted, fontWeight: pw.FontWeight.bold)),
-            pw.SizedBox(height: 5),
-            ..._bullets(e).map((b) => pw.Padding(padding: const pw.EdgeInsets.only(bottom: 3),
-              child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                pw.Text('- ', style: pw.TextStyle(fontSize: 10, color: gold)),
-                pw.Expanded(child: pw.Text(b, style: pw.TextStyle(fontSize: 10, color: dark, lineSpacing: 1.5))),
-              ]))),
-          ]))), pw.SizedBox(height: 10)],
-        if (_edu().isNotEmpty) ...[_eSec('EDUCATION', gold, navy), pw.SizedBox(height: 10),
-          ..._edu().map((e) => pw.Container(margin: const pw.EdgeInsets.only(bottom: 10), child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            pw.Text(e['degree'].toString().toUpperCase(), style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: dark)),
-            pw.Text('${e['institution']}  |  ${e['year']}', style: pw.TextStyle(fontSize: 10, color: muted)),
-          ]))), pw.SizedBox(height: 10)],
-        if (_list('certifications').isNotEmpty) ...[_eSec('CERTIFICATIONS', gold, navy), pw.SizedBox(height: 10),
-          ..._list('certifications').map((c) => pw.Padding(padding: const pw.EdgeInsets.only(bottom: 4),
-            child: pw.Row(children: [pw.Container(width: 6, height: 6, color: gold), pw.SizedBox(width: 8), pw.Text(c, style: pw.TextStyle(fontSize: 10, color: dark))]))),
-          pw.SizedBox(height: 10)],
-        if (_list('achievements').isNotEmpty) ...[_eSec('ACHIEVEMENTS & AWARDS', gold, navy), pw.SizedBox(height: 10),
-          ..._list('achievements').map((a) => pw.Padding(padding: const pw.EdgeInsets.only(bottom: 4),
-            child: pw.Row(children: [pw.Container(width: 6, height: 6, color: gold), pw.SizedBox(width: 8), pw.Text(a, style: pw.TextStyle(fontSize: 10, color: dark))]))),
-          pw.SizedBox(height: 10)],
-        if (_list('skills').isNotEmpty) ...[_eSec('CORE COMPETENCIES', gold, navy), pw.SizedBox(height: 10),
-          pw.Wrap(spacing: 8, runSpacing: 6, children: _list('skills').map((s) => pw.Container(
-            padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: pw.BoxDecoration(border: pw.Border.all(color: gold, width: 1)),
-            child: pw.Text(s, style: pw.TextStyle(fontSize: 9, color: dark)))).toList())],
-      ])),
-    ]));
-    return doc.save();
-  }
-
-  pw.Widget _eSec(String t, PdfColor accent, PdfColor titleC) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-    pw.Text(t, style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: titleC, letterSpacing: 2)),
-    pw.SizedBox(height: 4), pw.Container(width: double.infinity, height: 1, color: accent),
-  ]);
-
-  Future<Uint8List> _spectrumDesign() async {
-    const sidebar = PdfColor.fromInt(0xFF2E4057); const teal = PdfColor.fromInt(0xFF048A81); const dark = PdfColor.fromInt(0xFF1A1A1A);
-    const sidebarW = 175.0;
-    final mainW = PdfPageFormat.a4.width - sidebarW;
-    final doc = pw.Document();
-    final sidebarContent = <pw.Widget>[
-      pw.Text(_s('name').split(' ').first.toUpperCase(), style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold, color: PdfColors.white, letterSpacing: 2)),
-      if (_s('name').split(' ').length > 1) pw.Text(_s('name').split(' ').skip(1).join(' ').toUpperCase(), style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold, color: teal, letterSpacing: 2)),
-      pw.SizedBox(height: 6), pw.Container(width: 36, height: 3, color: teal), pw.SizedBox(height: 8),
-      if (_s('headline').isNotEmpty) pw.Text(_s('headline'), style: pw.TextStyle(fontSize: 9, color: PdfColor(1,1,1,0.7))),
-      pw.SizedBox(height: 20), _spSH('CONTACT', teal), pw.SizedBox(height: 6),
-      if (_s('email').isNotEmpty)    _spST(_s('email')),
-      if (_s('phone').isNotEmpty)    _spST(_s('phone')),
-      if (_s('location').isNotEmpty) _spST(_s('location')),
-      if (_s('linkedin').isNotEmpty) _spST(_s('linkedin')),
-      pw.SizedBox(height: 18),
-      if (_list('skills').isNotEmpty) ...[_spSH('SKILLS', teal), pw.SizedBox(height: 8),
-        ..._list('skills').take(5).map((s) => pw.Container(margin: const pw.EdgeInsets.only(bottom: 4), child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-          pw.Text(s, style: pw.TextStyle(fontSize: 8, color: PdfColors.white)), pw.SizedBox(height: 3),
-          pw.Container(width: 130, height: 3, color: PdfColor(1,1,1,0.2), child: pw.Align(alignment: pw.Alignment.centerLeft, child: pw.Container(width: 100, height: 3, color: teal))),
-        ])))],
-      if (_list('certifications').isNotEmpty) ...[pw.SizedBox(height: 18), _spSH('CERTIFICATIONS', teal), pw.SizedBox(height: 6),
-        ..._list('certifications').take(3).map((c) => pw.Text('- $c', style: pw.TextStyle(fontSize: 8, color: PdfColors.white)))],
-      if (_list('languages').isNotEmpty) ...[pw.SizedBox(height: 18), _spSH('LANGUAGES', teal), pw.SizedBox(height: 6),
-        ..._list('languages').take(3).map((l) => pw.Text('- $l', style: pw.TextStyle(fontSize: 8, color: PdfColors.white)))],
-    ];
-    doc.addPage(pw.MultiPage(
-      pageFormat: PdfPageFormat.a4,
-      margin: pw.EdgeInsets.zero,
-      build: (ctx) => [
-        pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-          pw.Container(width: sidebarW, color: sidebar, padding: const pw.EdgeInsets.all(20),
-            child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: sidebarContent)),
-          pw.SizedBox(width: mainW, child: pw.Container(padding: const pw.EdgeInsets.all(24),
-            child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-              if (_s('summary').isNotEmpty) ...[_spH('ABOUT ME', teal), pw.SizedBox(height: 8), pw.Text(_s('summary'), style: pw.TextStyle(fontSize: 10, color: dark, lineSpacing: 1.9)), pw.SizedBox(height: 18)],
-              if (_exp().isNotEmpty) ...[_spH('EXPERIENCE', teal), pw.SizedBox(height: 10),
-                ..._exp().take(2).map((e) => pw.Container(margin: const pw.EdgeInsets.only(bottom: 14), child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                  pw.Container(width: 3, height: 40, color: teal, margin: const pw.EdgeInsets.only(right: 10, top: 2)),
-                  pw.Expanded(child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                    pw.Text(e['title'].toString(), style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: dark)),
-                    pw.Text('${e['company']}  -  ${e['duration']}', style: pw.TextStyle(fontSize: 9, color: teal, fontWeight: pw.FontWeight.bold)),
-                    pw.SizedBox(height: 4),
-                    ..._bullets(e).take(2).map((b) => pw.Text('- $b', style: pw.TextStyle(fontSize: 8.5, color: dark, lineSpacing: 1.5))),
-                  ])),
-                ])))],
-              if (_edu().isNotEmpty) ...[_spH('EDUCATION', teal), pw.SizedBox(height: 8),
-                ..._edu().map((e) => pw.Container(margin: const pw.EdgeInsets.only(bottom: 6), child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                  pw.Text(e['degree'].toString(), style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: dark)),
-                  pw.Text('${e['institution']}  -  ${e['year']}', style: pw.TextStyle(fontSize: 9, color: teal)),
-                ])))],
-              if (_list('achievements').isNotEmpty) ...[_spH('ACHIEVEMENTS', teal), pw.SizedBox(height: 8),
-                ..._list('achievements').map((a) => pw.Text('- $a', style: pw.TextStyle(fontSize: 9, color: dark, lineSpacing: 1.5)))],
-            ]))),
-        ]),
-      ]));
-    return doc.save();
-  }
-
-  pw.Widget _spSH(String t, PdfColor a) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-    pw.Text(t, style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: a, letterSpacing: 2)),
-    pw.SizedBox(height: 3), pw.Container(width: 28, height: 1, color: a),
-  ]);
-  pw.Widget _spST(String t) => pw.Padding(padding: const pw.EdgeInsets.only(bottom: 4), child: pw.Text(t, style: pw.TextStyle(fontSize: 8, color: PdfColor(1,1,1,0.7))));
-  pw.Widget _spH(String t, PdfColor a) => pw.Row(children: [
-    pw.Container(width: 4, height: 14, color: a), pw.SizedBox(width: 8),
-    pw.Text(t, style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF2E4057), letterSpacing: 1.5)),
-  ]);
-
-  Future<Uint8List> _minimalDesign() async {
-    const dark = PdfColor.fromInt(0xFF1A1A1A); const gray = PdfColor.fromInt(0xFF888888);
-    const line = PdfColor.fromInt(0xFFDDDDDD); const accent = PdfColor.fromInt(0xFF333333);
-    final doc = pw.Document();
-    doc.addPage(pw.MultiPage(pageFormat: PdfPageFormat.a4, margin: const pw.EdgeInsets.all(48), build: (ctx) => [
-      pw.Center(child: pw.Column(children: [
-        pw.Text(_s('name').toUpperCase(), style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold, color: dark, letterSpacing: 6)),
-        pw.SizedBox(height: 6),
-        if (_s('headline').isNotEmpty) pw.Text(_s('headline'), style: pw.TextStyle(fontSize: 11, color: gray, letterSpacing: 1)),
-        pw.SizedBox(height: 10), pw.Container(width: double.infinity, height: 0.5, color: line), pw.SizedBox(height: 7),
-        pw.Text(_contact(), style: pw.TextStyle(fontSize: 9, color: gray)),
-        if (_s('linkedin').isNotEmpty) ...[pw.SizedBox(height: 3), pw.Text(_s('linkedin'), style: pw.TextStyle(fontSize: 9, color: gray))],
-        pw.SizedBox(height: 7), pw.Container(width: double.infinity, height: 0.5, color: line),
-      ])),
-      pw.SizedBox(height: 22),
-      if (_s('summary').isNotEmpty) ...[_mSec('PROFILE', line, accent), pw.SizedBox(height: 8), pw.Text(_s('summary'), style: pw.TextStyle(fontSize: 10, color: dark, lineSpacing: 2)), pw.SizedBox(height: 20)],
-      if (_exp().isNotEmpty) ...[_mSec('EXPERIENCE', line, accent), pw.SizedBox(height: 10),
-        ..._exp().map((e) => pw.Container(margin: const pw.EdgeInsets.only(bottom: 14), child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-          pw.SizedBox(width: 88, child: pw.Text(e['duration'].toString(), style: pw.TextStyle(fontSize: 8, color: gray))),
-          pw.Expanded(child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            pw.Text(e['title'].toString(), style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: dark)),
-            pw.Text(e['company'].toString(), style: pw.TextStyle(fontSize: 9, color: gray)),
-            pw.SizedBox(height: 4),
-            ..._bullets(e).take(3).map((b) => pw.Text('- $b', style: pw.TextStyle(fontSize: 9, color: dark, lineSpacing: 1.5))),
-          ])),
-        ]))), pw.SizedBox(height: 8)],
-      pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-        pw.Expanded(child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-          if (_edu().isNotEmpty) ...[_mSec('EDUCATION', line, accent), pw.SizedBox(height: 8),
-            ..._edu().map((e) => pw.Container(margin: const pw.EdgeInsets.only(bottom: 8), child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-              pw.Text(e['degree'].toString(), style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: dark)),
-              pw.Text(e['institution'].toString(), style: pw.TextStyle(fontSize: 8, color: gray)),
-              pw.Text(e['year'].toString(), style: pw.TextStyle(fontSize: 8, color: gray)),
-            ])))],
-          if (_list('certifications').isNotEmpty) ...[pw.SizedBox(height: 10), _mSec('CERTIFICATIONS', line, accent), pw.SizedBox(height: 8),
-            ..._list('certifications').map((c) => pw.Text('- $c', style: pw.TextStyle(fontSize: 9, color: dark)))],
-        ])),
-        pw.SizedBox(width: 28),
-        pw.Expanded(child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-          if (_list('skills').isNotEmpty) ...[_mSec('SKILLS', line, accent), pw.SizedBox(height: 8),
-            pw.Wrap(spacing: 5, runSpacing: 4, children: _list('skills').map((s) => pw.Text('$s  .', style: pw.TextStyle(fontSize: 9, color: dark))).toList())],
-          if (_list('achievements').isNotEmpty) ...[pw.SizedBox(height: 10), _mSec('ACHIEVEMENTS', line, accent), pw.SizedBox(height: 8),
-            ..._list('achievements').map((a) => pw.Text('- $a', style: pw.TextStyle(fontSize: 9, color: dark)))],
-        ])),
-      ]),
-    ]));
-    return doc.save();
-  }
-
-  pw.Widget _mSec(String t, PdfColor line, PdfColor accent) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-    pw.Text(t, style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: accent, letterSpacing: 3)),
-    pw.SizedBox(height: 4), pw.Container(width: double.infinity, height: 0.5, color: line),
-  ]);
-
-  Future<Uint8List> _gridDesign() async {
-    const blue  = PdfColor.fromInt(0xFF1565C0); const red   = PdfColor.fromInt(0xFFE53935);
-    const dark  = PdfColor.fromInt(0xFF212121); const lgray = PdfColor.fromInt(0xFFF0F0F0); const mgray = PdfColor.fromInt(0xFF757575);
-    final doc = pw.Document();
-    doc.addPage(pw.MultiPage(pageFormat: PdfPageFormat.a4, margin: pw.EdgeInsets.zero, build: (ctx) => [
-      pw.Container(color: blue, padding: const pw.EdgeInsets.symmetric(horizontal: 28, vertical: 20), child: pw.Row(children: [
-        pw.Expanded(flex: 3, child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-          pw.Text(_s('name').toUpperCase(), style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold, color: PdfColors.white, letterSpacing: 2)),
-          pw.SizedBox(height: 4), pw.Container(width: 44, height: 3, color: red), pw.SizedBox(height: 6),
-          if (_s('headline').isNotEmpty) pw.Text(_s('headline'), style: pw.TextStyle(fontSize: 10, color: PdfColor(1,1,1,0.7))),
-        ])),
-        pw.SizedBox(width: 20),
-        pw.Expanded(flex: 2, child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-          if (_s('email').isNotEmpty)    pw.Text(_s('email'),    style: pw.TextStyle(fontSize: 9, color: PdfColor(1,1,1,0.7))),
-          if (_s('phone').isNotEmpty)    pw.Text(_s('phone'),    style: pw.TextStyle(fontSize: 9, color: PdfColor(1,1,1,0.7))),
-          if (_s('location').isNotEmpty) pw.Text(_s('location'), style: pw.TextStyle(fontSize: 9, color: PdfColor(1,1,1,0.7))),
-          if (_s('linkedin').isNotEmpty) pw.Text(_s('linkedin'), style: pw.TextStyle(fontSize: 8, color: PdfColor(1,1,1,0.54))),
-        ])),
-      ])),
-      if (_s('summary').isNotEmpty) pw.Container(padding: const pw.EdgeInsets.fromLTRB(28, 16, 28, 0), child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [_gSec('SUMMARY', blue, red), pw.SizedBox(height: 8), pw.Text(_s('summary'), style: pw.TextStyle(fontSize: 10, color: dark, lineSpacing: 1.8))])),
-      if (_list('skills').isNotEmpty) pw.Container(padding: const pw.EdgeInsets.fromLTRB(28, 14, 28, 0), child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [_gSec('SKILLS', blue, red), pw.SizedBox(height: 8), pw.Wrap(spacing: 6, runSpacing: 4, children: _list('skills').map((s) => pw.Container(padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4), color: lgray, child: pw.Text(s, style: pw.TextStyle(fontSize: 8, color: dark)))).toList())])),
-      if (_exp().isNotEmpty) pw.Container(padding: const pw.EdgeInsets.fromLTRB(28, 14, 28, 0), child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-        _gSec('EXPERIENCE', blue, red), pw.SizedBox(height: 10),
-        ..._exp().map((e) => pw.Container(margin: const pw.EdgeInsets.only(bottom: 14), child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-          pw.Row(children: [pw.Expanded(child: pw.Text(e['title'].toString(), style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: dark))), pw.Text(e['duration'].toString(), style: pw.TextStyle(fontSize: 8, color: mgray))]),
-          pw.Text(e['company'].toString(), style: pw.TextStyle(fontSize: 9, color: blue, fontWeight: pw.FontWeight.bold)),
-          pw.SizedBox(height: 4),
-          ..._bullets(e).take(3).map((b) => pw.Padding(padding: const pw.EdgeInsets.only(bottom: 2), child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [pw.Container(width: 4, height: 4, color: red, margin: const pw.EdgeInsets.only(top: 4, right: 6)), pw.Expanded(child: pw.Text(b, style: pw.TextStyle(fontSize: 9, color: dark, lineSpacing: 1.4)))]))),
-        ]))),
-      ])),
-      if (_edu().isNotEmpty) pw.Container(padding: const pw.EdgeInsets.fromLTRB(28, 14, 28, 0), child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [_gSec('EDUCATION', blue, red), pw.SizedBox(height: 8), ..._edu().map((e) => pw.Container(margin: const pw.EdgeInsets.only(bottom: 10), child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [pw.Text(e['degree'].toString(), style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: dark)), pw.Text(e['institution'].toString(), style: pw.TextStyle(fontSize: 8, color: mgray)), pw.Text(e['year'].toString(), style: pw.TextStyle(fontSize: 8, color: mgray))])))])),
-      if (_list('certifications').isNotEmpty) pw.Container(padding: const pw.EdgeInsets.fromLTRB(28, 14, 28, 0), child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [_gSec('CERTIFICATIONS', blue, red), pw.SizedBox(height: 8), ..._list('certifications').map((c) => pw.Text('- $c', style: pw.TextStyle(fontSize: 8, color: dark)))])),
-      if (_list('achievements').isNotEmpty) pw.Container(padding: const pw.EdgeInsets.fromLTRB(28, 14, 28, 0), child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [_gSec('ACHIEVEMENTS', blue, red), pw.SizedBox(height: 8), ..._list('achievements').map((a) => pw.Text('- $a', style: pw.TextStyle(fontSize: 9, color: dark, lineSpacing: 1.5)))])),
-    ]));
-    return doc.save();
-  }
-
-  pw.Widget _gSec(String t, PdfColor b, PdfColor r) => pw.Row(children: [
-    pw.Container(width: 3, height: 13, color: r), pw.SizedBox(width: 6),
-    pw.Text(t, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: b, letterSpacing: 1.5)),
-  ]);
 
   /// Generating/previewing a CV always stays free - this is the one gate
   /// for every way the finished file can leave the app (download, share,
@@ -1667,6 +1391,8 @@ Max 5 gaps. Return ONLY the JSON.''';
     if (!allowed || !mounted) return;
     Analytics.cvDesignChosen(_designNames[i], _freeBuild);
     setState(() => _state = _S.download);
+    // Save exactly the design they chose to My CVs (in the background).
+    unawaited(_saveToMyCvs());
     if (askForReview) ReviewService.onCVGenerated();
   }
 
@@ -1683,9 +1409,11 @@ Max 5 gaps. Return ONLY the JSON.''';
       final dir  = await _saveDir();
       final name = '${_safeName()}_CV_${_designNames[_selectedDesign]}_${_ts()}.pdf';
       await File('${dir.path}/$name').writeAsBytes(_pdfs[_selectedDesign]);
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(Platform.isIOS ? 'PDF saved to Files > On My iPhone > ITSAGO' : 'PDF saved to Downloads', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
         backgroundColor: AppColors.blue, duration: const Duration(seconds: 3)));
+      }
     } catch (e) { _err('Could not save PDF: $e'); }
   }
 
@@ -1697,9 +1425,11 @@ Max 5 gaps. Return ONLY the JSON.''';
       final dir  = await _saveDir();
       final name = '${_safeName()}_CV_${_designNames[_selectedDesign]}_${_ts()}.docx';
       await File('${dir.path}/$name').writeAsBytes(_buildDocx());
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(Platform.isIOS ? 'Word document saved to Files > On My iPhone > ITSAGO' : 'Word document saved to Downloads', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
         backgroundColor: AppColors.blue, duration: const Duration(seconds: 3)));
+      }
     } catch (e) { _err('Could not save Word document: $e'); }
   }
 
@@ -1723,14 +1453,14 @@ Max 5 gaps. Return ONLY the JSON.''';
       final tmp  = await getTemporaryDirectory();
       final file = File('${tmp.path}/${_safeName()}_CV.pdf');
       await file.writeAsBytes(_pdfs[_selectedDesign]);
-      final before = int.tryParse(_extracted['currentATSScore']?.toString() ?? '45') ?? 45;
-      final after  = int.tryParse(_optimized['atsScore']?.toString() ?? '80') ?? 80;
+      final before = _scoreBefore;
+      final after  = _scoreAfter;
       await Share.shareXFiles(
         [XFile(file.path)],
         subject: '${_s('name')} - Job-Ready ATS CV',
-        text: _freeBuild
-            ? 'I built my CV with ITSAGO AI. '
-              'Build yours: ${StoreConfig.shareLink}'
+        text: !_hasScores || after <= before
+            ? 'I made my CV job-ready with ITSAGO AI. '
+              'Make yours: ${StoreConfig.shareLink}'
             : 'My CV went from $before% to $after% with ITSAGO AI! '
               'Download the free app to build your job-ready ATS CV: '
               '${StoreConfig.shareLink}',
@@ -1746,354 +1476,86 @@ Max 5 gaps. Return ONLY the JSON.''';
   String _safeName() => _s('name').replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '_');
   String _ts()       => DateTime.now().millisecondsSinceEpoch.toString();
 
-  Uint8List _buildDocx() {
-    // Helpers
-    String esc(String s) => s.replaceAll('\u2013', '-').replaceAll('\u2014', '-').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 
-    // Design colours based on selected design
-    final headerBg = ['1C1C3A','2E4057','333333','1565C0','2D6A4F','6B2D8B'][_selectedDesign];
-    final accentHex = ['D4AF37','048A81','333333','E53935','D4AF37','F2C14E'][_selectedDesign];
+  /// Before/after ATS score, both measured on the same rubric. Honest: if
+  /// the revamp didn't raise the score, it says the CV was already strong
+  /// rather than inventing an improvement.
+  Widget _transformationCard() {
+    final before   = _scoreBefore;
+    final after    = _scoreAfter;
+    final gain     = after - before;
+    final improved = gain > 0;
+    final next     = _scoreFrom('scoreAfterDetails')?.quickWins ?? const [];
 
-    String rgb(String hex) => '${int.parse(hex.substring(0,2),radix:16)} ${int.parse(hex.substring(2,4),radix:16)} ${int.parse(hex.substring(4,6),radix:16)}';
-
-    // Paragraph helpers
-    String heading(String text, String colorHex, {double size = 28, bool bold = true, String? bgHex}) {
-      final bg = bgHex != null ? '<w:shd w:val="clear" w:color="auto" w:fill="$bgHex"/>' : '';
-      return '<w:p><w:pPr><w:pStyle w:val="Normal"/><w:spacing w:after="0"/><w:pBdr><w:bottom w:val="single" w:sz="4" w:space="1" w:color="$accentHex"/></w:pBdr><w:jc w:val="left"/>$bg</w:pPr>'
-        '<w:r><w:rPr><w:b/><w:color w:val="$colorHex"/><w:sz w:val="${(size*2).toInt()}"/></w:rPr><w:t>${esc(text)}</w:t></w:r></w:p>';
-    }
-
-    String subheading(String text, String colorHex, {double size = 11}) =>
-      '<w:p><w:pPr><w:spacing w:after="0"/></w:pPr>'
-      '<w:r><w:rPr><w:b/><w:color w:val="$colorHex"/><w:sz w:val="${(size*2).toInt()}"/></w:rPr><w:t>${esc(text)}</w:t></w:r></w:p>';
-
-    String sectionHeader(String text) =>
-      '<w:p><w:pPr><w:spacing w:before="160" w:after="60"/>'
-      '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="$accentHex"/></w:pBdr></w:pPr>'
-      '<w:r><w:rPr><w:b/><w:color w:val="$headerBg"/><w:sz w:val="22"/><w:caps/></w:rPr><w:t>${esc(text)}</w:t></w:r></w:p>';
-
-    String bodyText(String text, {double size = 10}) =>
-      '<w:p><w:pPr><w:spacing w:after="40"/></w:pPr>'
-      '<w:r><w:rPr><w:sz w:val="${(size*2).toInt()}"/></w:rPr><w:t xml:space="preserve">${esc(text)}</w:t></w:r></w:p>';
-
-    String bulletItem(String text) =>
-      '<w:p><w:pPr><w:ind w:left="360"/><w:spacing w:after="40"/></w:pPr>'
-      '<w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t xml:space="preserve">- ${esc(text)}</w:t></w:r></w:p>';
-
-    String contactLine(String text, String colorHex) =>
-      '<w:p><w:pPr><w:spacing w:after="0"/></w:pPr>'
-      '<w:r><w:rPr><w:color w:val="$colorHex"/><w:sz w:val="18"/></w:rPr><w:t>${esc(text)}</w:t></w:r></w:p>';
-
-    String spacer() => '<w:p><w:pPr><w:spacing w:after="80"/></w:pPr></w:p>';
-
-    // Build document body
-    final buf = StringBuffer();
-
-    // - HEADER BLOCK -
-    buf.write('<w:p><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="$headerBg"/>'
-      '<w:spacing w:before="200" w:after="40"/></w:pPr>'
-      '<w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/><w:sz w:val="52"/></w:rPr>'
-      '<w:t>${esc(_s('name').toUpperCase())}</w:t></w:r></w:p>');
-
-    if (_s('headline').isNotEmpty)
-      buf.write('<w:p><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="$headerBg"/>'
-        '<w:spacing w:after="40"/></w:pPr>'
-        '<w:r><w:rPr><w:b/><w:color w:val="$accentHex"/><w:sz w:val="24"/></w:rPr>'
-        '<w:t>${esc(_s('headline'))}</w:t></w:r></w:p>');
-
-    if (_contact().isNotEmpty)
-      buf.write('<w:p><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="$headerBg"/>'
-        '<w:spacing w:after="200"/></w:pPr>'
-        '<w:r><w:rPr><w:color w:val="CCCCCC"/><w:sz w:val="18"/></w:rPr>'
-        '<w:t>${esc(_contact())}</w:t></w:r></w:p>');
-
-    buf.write(spacer());
-
-    // - SUMMARY -
-    if (_s('summary').isNotEmpty) {
-      buf.write(sectionHeader('Professional Summary'));
-      buf.write(bodyText(_s('summary')));
-      buf.write(spacer());
-    }
-
-    // - EXPERIENCE -
-    if (_exp().isNotEmpty) {
-      buf.write(sectionHeader('Professional Experience'));
-      for (final e in _exp()) {
-        buf.write(subheading('${e['title']}', headerBg, size: 12));
-        buf.write(bodyText('${e['company']}  |  ${e['duration']}', size: 10));
-        for (final b in _bullets(e)) buf.write(bulletItem(b));
-        buf.write(spacer());
-      }
-    }
-
-    // - EDUCATION -
-    if (_edu().isNotEmpty) {
-      buf.write(sectionHeader('Education'));
-      for (final e in _edu()) {
-        buf.write(subheading(e['degree'].toString(), headerBg, size: 11));
-        buf.write(bodyText('${e['institution']}  |  ${e['year']}'));
-        buf.write(spacer());
-      }
-    }
-
-    // - SKILLS -
-    if (_list('skills').isNotEmpty) {
-      buf.write(sectionHeader('Core Competencies'));
-      buf.write(bodyText(_list('skills').join('   -   ')));
-      buf.write(spacer());
-    }
-
-    // - CERTIFICATIONS -
-    if (_list('certifications').isNotEmpty) {
-      buf.write(sectionHeader('Certifications'));
-      for (final c in _list('certifications')) buf.write(bulletItem(c));
-      buf.write(spacer());
-    }
-
-    // - ACHIEVEMENTS -
-    if (_list('achievements').isNotEmpty) {
-      buf.write(sectionHeader('Achievements & Awards'));
-      for (final a in _list('achievements')) buf.write(bulletItem(a));
-      buf.write(spacer());
-    }
-
-    // - LANGUAGES -
-    if (_list('languages').isNotEmpty) {
-      buf.write(sectionHeader('Languages'));
-      buf.write(bodyText(_list('languages').join('   -   ')));
-    }
-
-    // DOCX package
-    const ct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-      '<Default Extension="xml" ContentType="application/xml"/>'
-      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
-      '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'
-      '</Types>';
-
-    const rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
-      '</Relationships>';
-
-    const wRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
-      '</Relationships>';
-
-    final stylesXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-      '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-      '<w:style w:type="paragraph" w:styleId="Normal"><w:name w:val="Normal"/>'
-      '<w:rPr><w:sz w:val="20"/></w:rPr></w:style>'
-      '</w:styles>';
-
-    final docXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-      '<w:body>'
-      '<w:sectPr><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr>'
-      '${buf.toString()}'
-      '</w:body></w:document>';
-
-    final archive = Archive();
-    void add(String n, String c) {
-      final b = utf8.encode(c);
-      archive.addFile(ArchiveFile(n, b.length, b));
-    }
-    add('[Content_Types].xml', ct);
-    add('_rels/.rels', rels);
-    add('word/document.xml', docXml);
-    add('word/styles.xml', stylesXml);
-    add('word/_rels/document.xml.rels', wRels);
-    final encoded = ZipEncoder().encode(archive) ?? ZipEncoder().encode(archive);
-    if (encoded == null || encoded.isEmpty) {
-      // Fallback: try encoding again
-      final encoded2 = ZipEncoder().encode(archive);
-      if (encoded2 == null) throw Exception('DOCX encoding failed');
-      return Uint8List.fromList(encoded2);
-    }
-    return Uint8List.fromList(encoded);
-
-
-  }
-
-
-  Future<Uint8List> _ubuntuDesign() async {
-    const green = PdfColor.fromInt(0xFF2D6A4F);
-    const lightGreen = PdfColor.fromInt(0xFF52B788);
-    const dark = PdfColor.fromInt(0xFF1A1A1A);
-    const gray = PdfColor.fromInt(0xFF555555);
-    final doc = pw.Document();
-    doc.addPage(pw.MultiPage(
-      pageFormat: PdfPageFormat.a4,
-      margin: const pw.EdgeInsets.all(40),
-      build: (ctx) => [
-        pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-          pw.Container(width: 4, height: 60, color: green),
-          pw.SizedBox(width: 12),
-          pw.Expanded(child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            pw.Text(_s("name").toUpperCase(), style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold, color: dark, letterSpacing: 2)),
-            pw.SizedBox(height: 4),
-            if (_s("headline").isNotEmpty) pw.Text(_s("headline"), style: pw.TextStyle(fontSize: 11, color: green, fontWeight: pw.FontWeight.bold)),
-            pw.SizedBox(height: 4),
-            pw.Text(_contact(), style: pw.TextStyle(fontSize: 9, color: gray)),
-          ])),
-        ]),
-        pw.SizedBox(height: 12),
-        pw.Container(width: double.infinity, height: 1.5, color: lightGreen),
-        pw.SizedBox(height: 16),
-        if (_s("summary").isNotEmpty) ...[
-          _ubuSec("PROFILE", green, lightGreen),
-          pw.SizedBox(height: 8),
-          pw.Text(_s("summary"), style: pw.TextStyle(fontSize: 10, color: dark, lineSpacing: 1.8)),
-          pw.SizedBox(height: 16),
-        ],
-        if (_list("skills").isNotEmpty) ...[
-          _ubuSec("SKILLS", green, lightGreen),
-          pw.SizedBox(height: 8),
-          pw.Wrap(spacing: 8, runSpacing: 6, children: _list("skills").map((s) => pw.Container(
-            padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            color: PdfColor.fromInt(0xFFD8F3DC),
-            child: pw.Text(s, style: pw.TextStyle(fontSize: 9, color: green, fontWeight: pw.FontWeight.bold)))).toList()),
-          pw.SizedBox(height: 16),
-        ],
-        if (_exp().isNotEmpty) ...[
-          _ubuSec("EXPERIENCE", green, lightGreen),
-          pw.SizedBox(height: 10),
-          ..._exp().take(3).map((e) => pw.Container(margin: const pw.EdgeInsets.only(bottom: 10),
-            child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-              pw.Text(e["title"].toString(), style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: dark)),
-              pw.Text(e['company'].toString() + '  -  ' + e['duration'].toString(), style: pw.TextStyle(fontSize: 9, color: green, fontWeight: pw.FontWeight.bold)),
-              pw.SizedBox(height: 4),
-              ..._bullets(e).take(3).map((b) => pw.Text('-  ' + b, style: pw.TextStyle(fontSize: 9, color: dark, lineSpacing: 1.5))),
-            ]))),
-        ],
-        if (_edu().isNotEmpty) ...[
-          _ubuSec("EDUCATION", green, lightGreen),
-          pw.SizedBox(height: 8),
-          ..._edu().map((e) => pw.Container(margin: const pw.EdgeInsets.only(bottom: 8),
-            child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-              pw.Text(e["degree"].toString(), style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: dark)),
-              pw.Text(e['institution'].toString() + '  -  ' + e['year'].toString(), style: pw.TextStyle(fontSize: 9, color: green)),
-            ]))),
-        ],
+    Widget scoreBox(String label, int value, Color fill, Color labelColor, Color border) =>
+      Expanded(child: Column(children: [
+        Text(label, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: labelColor, letterSpacing: 2)),
+        const SizedBox(height: 8),
+        Container(width: 76, height: 76,
+          decoration: BoxDecoration(color: fill, border: Border.all(color: border, width: 2)),
+          child: Center(child: Text('$value',
+            style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: Colors.white)))),
+        const SizedBox(height: 6),
+        Container(width: double.infinity, height: 8, margin: const EdgeInsets.symmetric(horizontal: 4),
+          color: Colors.white12,
+          child: FractionallySizedBox(alignment: Alignment.centerLeft,
+            widthFactor: (value / 100).clamp(0.0, 1.0),
+            child: Container(color: fill))),
       ]));
-    return doc.save();
-  }
 
-  pw.Widget _ubuSec(String t, PdfColor green, PdfColor light) => pw.Column(
-    crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-    pw.Row(children: [
-      pw.Container(width: 20, height: 3, color: green),
-      pw.SizedBox(width: 6),
-      pw.Text(t, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: green, letterSpacing: 2)),
-    ]),
-    pw.SizedBox(height: 4),
-    pw.Container(width: double.infinity, height: 0.5, color: light),
-  ]);
-
-  Future<Uint8List> _vividDesign() async {
-    const purple = PdfColor.fromInt(0xFF6B2D8B);
-    const pink = PdfColor.fromInt(0xFFE91E8C);
-    const dark = PdfColor.fromInt(0xFF1A1A1A);
-    const light = PdfColor.fromInt(0xFFF3E5F5);
-    final doc = pw.Document();
-    doc.addPage(pw.MultiPage(
-      pageFormat: PdfPageFormat.a4,
-      margin: pw.EdgeInsets.zero,
-      build: (ctx) => [
-        pw.Container(
-          width: double.infinity,
-          color: purple,
-          padding: const pw.EdgeInsets.all(28),
-          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            pw.Text(_s("name").toUpperCase(), style: pw.TextStyle(fontSize: 24, fontWeight: pw.FontWeight.bold, color: PdfColors.white, letterSpacing: 3)),
-            pw.SizedBox(height: 6),
-            if (_s("headline").isNotEmpty) pw.Text(_s("headline"), style: pw.TextStyle(fontSize: 11, color: PdfColor(1,1,1,0.8))),
-            pw.SizedBox(height: 8),
-            pw.Container(width: 60, height: 3, color: pink),
-            pw.SizedBox(height: 8),
-            pw.Text(_contact(), style: pw.TextStyle(fontSize: 9, color: PdfColor(1,1,1,0.7))),
+    return Container(width: double.infinity,
+      decoration: const BoxDecoration(color: AppColors.ink, border: AppBorders.ink2, boxShadow: [AppShadows.hard4]),
+      child: Column(children: [
+        Container(width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          color: AppColors.blue,
+          child: const Row(children: [
+            Icon(Icons.trending_up_rounded, color: Colors.white, size: 20),
+            SizedBox(width: 10),
+            Text('YOUR ATS SCORE', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 1.5)),
           ])),
-        pw.Container(
-          padding: const pw.EdgeInsets.all(28),
-          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            if (_s("summary").isNotEmpty) ...[
-              _vividSec("ABOUT ME", purple, pink),
-              pw.SizedBox(height: 8),
-              pw.Text(_s("summary"), style: pw.TextStyle(fontSize: 10, color: dark, lineSpacing: 1.8)),
-              pw.SizedBox(height: 16),
-            ],
-            if (_list("skills").isNotEmpty) ...[
-              _vividSec("SKILLS", purple, pink),
-              pw.SizedBox(height: 8),
-              pw.Wrap(spacing: 8, runSpacing: 6, children: _list("skills").map((s) => pw.Container(
-                padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: pw.BoxDecoration(border: pw.Border.all(color: pink, width: 1)),
-                child: pw.Text(s, style: pw.TextStyle(fontSize: 9, color: purple)))).toList()),
-              pw.SizedBox(height: 16),
-            ],
-            if (_exp().isNotEmpty) ...[
-              _vividSec("EXPERIENCE", purple, pink),
-              pw.SizedBox(height: 10),
-              ..._exp().take(3).map((e) => pw.Container(
-                margin: const pw.EdgeInsets.only(bottom: 8),
-                padding: const pw.EdgeInsets.all(8),
-                color: light,
-                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                  pw.Text(e["title"].toString(), style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: dark)),
-                  pw.Text(e['company'].toString() + '  -  ' + e['duration'].toString(), style: pw.TextStyle(fontSize: 9, color: pink, fontWeight: pw.FontWeight.bold)),
-                  pw.SizedBox(height: 4),
-                  ..._bullets(e).take(3).map((b) => pw.Text('-  ' + b, style: pw.TextStyle(fontSize: 9, color: dark, lineSpacing: 1.5))),
-                ]))),
-            ],
-            if (_edu().isNotEmpty) ...[
-              _vividSec("EDUCATION", purple, pink),
-              pw.SizedBox(height: 8),
-              ..._edu().map((e) => pw.Container(margin: const pw.EdgeInsets.only(bottom: 8),
-                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                  pw.Text(e["degree"].toString(), style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: dark)),
-                  pw.Text(e['institution'].toString() + '  -  ' + e['year'].toString(), style: pw.TextStyle(fontSize: 9, color: purple)),
-                ]))),
-            ],
-          ])),
+        Padding(padding: const EdgeInsets.all(20), child: Column(children: [
+          Row(children: [
+            scoreBox('BEFORE', before, AppColors.red, AppColors.dim, Colors.white24),
+            Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Column(children: [
+              const Icon(Icons.arrow_forward_rounded, color: AppColors.amber, size: 28),
+              const SizedBox(height: 4),
+              Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                color: improved ? AppColors.blue : AppColors.dim,
+                child: Text(improved ? '+$gain' : '=',
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: Colors.white))),
+            ])),
+            scoreBox('AFTER', after, AppColors.blue, AppColors.amber, AppColors.amber),
+          ]),
+          const SizedBox(height: 16),
+          Container(width: double.infinity, padding: const EdgeInsets.all(14),
+            color: AppColors.amber,
+            child: Column(children: [
+              Text(improved
+                  ? '${ATSScoringService.gradeFor(after)} ATS MATCH - UP $gain POINTS'
+                  : 'YOUR CV WAS ALREADY STRONG',
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: AppColors.ink, letterSpacing: 0.5),
+                textAlign: TextAlign.center),
+              const SizedBox(height: 4),
+              Text(improved
+                  ? 'Both versions were scored the same way - your CV went from $before% to $after%.'
+                  : 'We polished the wording and layout. Both versions were scored the same way.',
+                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: AppColors.ink.withValues(alpha: 0.7)),
+                textAlign: TextAlign.center),
+            ])),
+          if (next.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Icon(Icons.tips_and_updates_rounded, color: AppColors.amber, size: 14),
+              const SizedBox(width: 8),
+              Expanded(child: Text('To score even higher: ${next.first}',
+                style: const TextStyle(fontSize: 11, color: Colors.white70, height: 1.4))),
+            ]),
+          ],
+        ])),
       ]));
-    return doc.save();
   }
-
-  pw.Widget _vividSec(String t, PdfColor purple, PdfColor pink) => pw.Row(children: [
-    pw.Container(width: 16, height: 16, color: pink),
-    pw.SizedBox(width: 8),
-    pw.Text(t, style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: purple, letterSpacing: 2)),
-  ]);
-  Widget _premiumFeature(IconData icon, String title, String sub) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: Row(children: [
-      Icon(icon, color: const Color(0xFF1C1C3A), size: 20),
-      const SizedBox(width: 12),
-      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-        Text(sub, style: const TextStyle(fontSize: 10, color: Colors.grey)),
-      ]),
-    ]));
-
-  Map<String, String> _hdrs() => {};
-  Widget _stepChip(String num, String label) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-    decoration: BoxDecoration(color: AppColors.ink, border: AppBorders.ink2),
-    child: Row(mainAxisSize: MainAxisSize.min, children: [
-      Container(width: 16, height: 16, color: AppColors.amber,
-        child: Center(child: Text(num, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: AppColors.ink)))),
-      const SizedBox(width: 6),
-      Text(label, style: AppText.caption.copyWith(color: Colors.white, fontSize: 9)),
-    ]));
 
   Widget _successUI() {
-    final before = int.tryParse(_extracted['currentATSScore']?.toString() ?? '45') ?? 45;
-    final after  = int.tryParse(_optimized['atsScore']?.toString() ?? '80') ?? 80;
-    final gain   = after - before;
-    final percentile = after >= 90 ? 5 : after >= 80 ? 12 : after >= 70 ? 25 : after >= 60 ? 40 : 55;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -2110,58 +1572,7 @@ Max 5 gaps. Return ONLY the JSON.''';
             Text('Saved to your Downloads folder', style: TextStyle(fontSize: 12, color: Colors.white70), textAlign: TextAlign.center),
           ])),
         const SizedBox(height: 20),
-        // Dramatic before/after
-        Container(width: double.infinity,
-          decoration: BoxDecoration(color: AppColors.ink, border: AppBorders.ink2, boxShadow: [AppShadows.hard4]),
-          child: Column(children: [
-            Container(width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              color: AppColors.amber,
-              child: Text('YOUR CV TRANSFORMATION', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: AppColors.ink, letterSpacing: 1.5), textAlign: TextAlign.center)),
-            Padding(padding: const EdgeInsets.all(20), child: Column(children: [
-              Row(children: [
-                Expanded(child: Column(children: [
-                  Text('BEFORE', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: AppColors.dim, letterSpacing: 2)),
-                  const SizedBox(height: 8),
-                  Container(width: 80, height: 80,
-                    decoration: BoxDecoration(color: AppColors.red, border: Border.all(color: Colors.white24, width: 2)),
-                    child: Center(child: Text('$before', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: Colors.white)))),
-                  const SizedBox(height: 6),
-                  Container(width: double.infinity, height: 8, margin: const EdgeInsets.symmetric(horizontal: 4),
-                    color: Colors.white12,
-                    child: FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: before / 100,
-                      child: Container(color: AppColors.red))),
-                ])),
-                Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Column(children: [
-                  const Icon(Icons.arrow_forward_rounded, color: AppColors.amber, size: 32),
-                  const SizedBox(height: 6),
-                  Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    color: AppColors.blue,
-                    child: Text('+$gain', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: Colors.white))),
-                ])),
-                Expanded(child: Column(children: [
-                  Text('AFTER', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: AppColors.amber, letterSpacing: 2)),
-                  const SizedBox(height: 8),
-                  Container(width: 80, height: 80,
-                    decoration: BoxDecoration(color: AppColors.blue, border: Border.all(color: AppColors.amber, width: 3)),
-                    child: Center(child: Text('$after', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: Colors.white)))),
-                  const SizedBox(height: 6),
-                  Container(width: double.infinity, height: 8, margin: const EdgeInsets.symmetric(horizontal: 4),
-                    color: Colors.white12,
-                    child: FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: after / 100,
-                      child: Container(color: AppColors.blue))),
-                ])),
-              ]),
-              const SizedBox(height: 16),
-              Container(width: double.infinity, padding: const EdgeInsets.all(16),
-                color: AppColors.amber,
-                child: Column(children: [
-                  Text('TOP $percentile% OF APPLICANTS', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.ink), textAlign: TextAlign.center),
-                  const SizedBox(height: 4),
-                  Text('Your CV went from $before% to $after% - recruiters will notice you.', style: TextStyle(fontSize: 11, color: AppColors.ink.withOpacity(0.75)), textAlign: TextAlign.center),
-                ])),
-            ])),
-          ])),
-        const SizedBox(height: 20),
+        if (_hasScores) ...[_transformationCard(), const SizedBox(height: 20)],
         // Share on WhatsApp - viral button
         GestureDetector(onTap: _shareWhatsApp,
           child: Container(width: double.infinity, height: 56,
@@ -2208,26 +1619,7 @@ Max 5 gaps. Return ONLY the JSON.''';
       backgroundColor: AppColors.red, duration: const Duration(seconds: 4)));
   }
 
-  void _loadingDlg(String msg) => showDialog(context: context, barrierDismissible: false,
-    builder: (ctx) => Center(child: Container(padding: const EdgeInsets.all(24), color: Colors.white, child: Column(mainAxisSize: MainAxisSize.min, children: [
-      CircularProgressIndicator(color: AppColors.blue), const SizedBox(height: 14),
-      Text(msg, style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.ink)),
-    ]))));
 
-  void _successDlg(String msg) => showDialog(context: context,
-    builder: (ctx) => Dialog(backgroundColor: Colors.transparent, child: Container(
-      decoration: BoxDecoration(border: Border.all(color: AppColors.ink, width: 3)),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Container(width: double.infinity, padding: const EdgeInsets.all(16), color: AppColors.blue,
-          child: Row(children: [Icon(Icons.check_circle, color: Colors.white, size: 22), const SizedBox(width: 10), Text('SAVED!', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 2))])),
-        Container(width: double.infinity, padding: const EdgeInsets.all(20), color: Colors.white, child: Column(children: [
-          Text(msg, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.ink, height: 1.5)),
-          const SizedBox(height: 20),
-          GestureDetector(onTap: () => Navigator.pop(ctx),
-            child: Container(width: double.infinity, height: 44, color: AppColors.blue,
-              child: Center(child: Text('OK', style: TextStyle(fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 2))))),
-        ])),
-      ]))));
 }
 
 
@@ -2241,7 +1633,7 @@ class _ATSPreviewPage extends StatelessWidget {
   final Map<String, dynamic> data;
   final int designIndex;
   final VoidCallback onSelect;
-  _ATSPreviewPage({required this.data, required this.designIndex, required this.onSelect});
+  const _ATSPreviewPage({required this.data, required this.designIndex, required this.onSelect});
 
   String _s(String k, [String fb = '']) => (data[k] ?? fb).toString();
   List<String> _list(String k) { final v = data[k]; return v is List ? v.map((e) => e.toString()).toList() : []; }
@@ -2264,7 +1656,7 @@ class _ATSPreviewPage extends StatelessWidget {
             child: Container(width: 110, height: 60, color: AppColors.blue, child: const Center(child: Text('USE THIS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 1))))),
         ])),
         Expanded(child: SingleChildScrollView(child: Container(margin: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: Colors.white, border: Border.all(color: AppColors.ink, width: 2), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 8, offset: const Offset(0,4))]),
+          decoration: BoxDecoration(color: Colors.white, border: Border.all(color: AppColors.ink, width: 2), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.15), blurRadius: 8, offset: const Offset(0,4))]),
           child: _preview()))),
       ])));
   }
@@ -2288,7 +1680,7 @@ class _ATSPreviewPage extends StatelessWidget {
         Text(_s('name').toUpperCase(), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 3)),
         const SizedBox(height: 4), Container(width: 50, height: 3, color: gold), const SizedBox(height: 8),
         if (_s('headline').isNotEmpty) Text(_s('headline'), style: TextStyle(fontSize: 12, color: gold, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 6), Text(_contact(), style: TextStyle(fontSize: 11, color: Colors.white.withOpacity(0.7))),
+        const SizedBox(height: 6), Text(_contact(), style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.7))),
       ])),
       Padding(padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (_s('summary').isNotEmpty) ...[_eH('PROFESSIONAL SUMMARY', gold, navy), const SizedBox(height: 8), Text(_s('summary'), style: const TextStyle(fontSize: 12, height: 1.6, color: Colors.black87)), const SizedBox(height: 18)],
@@ -2323,8 +1715,8 @@ class _ATSPreviewPage extends StatelessWidget {
       Container(width: double.infinity, color: sidebar, padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(_s('name').toUpperCase(), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 2)),
         const SizedBox(height: 4), Container(width: 36, height: 3, color: teal), const SizedBox(height: 6),
-        if (_s('headline').isNotEmpty) Text(_s('headline'), style: TextStyle(fontSize: 12, color: Colors.white.withOpacity(0.7))),
-        const SizedBox(height: 8), Text(_contact(), style: TextStyle(fontSize: 11, color: Colors.white.withOpacity(0.6))),
+        if (_s('headline').isNotEmpty) Text(_s('headline'), style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.7))),
+        const SizedBox(height: 8), Text(_contact(), style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.6))),
       ])),
       if (_list('skills').isNotEmpty)
         Container(color: const Color(0xFFEEF2F6), padding: const EdgeInsets.all(14),
@@ -2385,8 +1777,8 @@ class _ATSPreviewPage extends StatelessWidget {
       Container(width: double.infinity, color: blue, padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(_s('name').toUpperCase(), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 2)),
         const SizedBox(height: 4), Container(width: 40, height: 3, color: red), const SizedBox(height: 6),
-        if (_s('headline').isNotEmpty) Text(_s('headline'), style: TextStyle(fontSize: 12, color: Colors.white.withOpacity(0.7))),
-        const SizedBox(height: 6), Text(_contact(), style: TextStyle(fontSize: 11, color: Colors.white.withOpacity(0.7))),
+        if (_s('headline').isNotEmpty) Text(_s('headline'), style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.7))),
+        const SizedBox(height: 6), Text(_contact(), style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.7))),
       ])),
       Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (_s('summary').isNotEmpty) ...[_gH2('SUMMARY', blue, red), const SizedBox(height: 8), Text(_s('summary'), style: const TextStyle(fontSize: 12, height: 1.6, color: Colors.black87)), const SizedBox(height: 16)],
@@ -2440,9 +1832,9 @@ class _ATSPreviewPage extends StatelessWidget {
         const SizedBox(height: 8),
         ..._exp().map((e) => Padding(padding: const EdgeInsets.only(bottom: 10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text((e['title']??'').toString(), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-          Text(e['company'].toString() + '  -  ' + e['duration'].toString(), style: TextStyle(fontSize: 11, color: green, fontWeight: FontWeight.w600)),
+          Text('${e['company']}  -  ${e['duration']}', style: TextStyle(fontSize: 11, color: green, fontWeight: FontWeight.w600)),
           const SizedBox(height: 3),
-          ..._bullets(e).take(3).map((b) => Text('- ' + b, style: const TextStyle(fontSize: 11, height: 1.4))),
+          ..._bullets(e).take(3).map((b) => Text('- $b', style: const TextStyle(fontSize: 11, height: 1.4))),
         ]))),
         const SizedBox(height: 8),
       ],
@@ -2451,7 +1843,7 @@ class _ATSPreviewPage extends StatelessWidget {
         const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 6, children: _list('skills').map((s) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          color: lightGreen.withOpacity(0.15),
+          color: lightGreen.withValues(alpha: 0.15),
           child: Text(s, style: TextStyle(fontSize: 11, color: green, fontWeight: FontWeight.w600)))).toList()),
       ],
     ]));
@@ -2467,9 +1859,9 @@ class _ATSPreviewPage extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(_s('name').toUpperCase(), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 2)),
           const SizedBox(height: 4),
-          if (_s('headline').isNotEmpty) Text(_s('headline'), style: TextStyle(fontSize: 12, color: Colors.white.withOpacity(0.85))),
+          if (_s('headline').isNotEmpty) Text(_s('headline'), style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.85))),
           const SizedBox(height: 6),
-          Text(_contact(), style: TextStyle(fontSize: 11, color: Colors.white.withOpacity(0.7))),
+          Text(_contact(), style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.7))),
         ])),
       Padding(padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (_s('summary').isNotEmpty) ...[
@@ -2483,9 +1875,9 @@ class _ATSPreviewPage extends StatelessWidget {
           const SizedBox(height: 10),
           ..._exp().map((e) => Padding(padding: const EdgeInsets.only(bottom: 10), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text((e['title']??'').toString(), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-            Text(e['company'].toString() + '  -  ' + e['duration'].toString(), style: TextStyle(fontSize: 11, color: pink, fontWeight: FontWeight.w600)),
+            Text('${e['company']}  -  ${e['duration']}', style: TextStyle(fontSize: 11, color: pink, fontWeight: FontWeight.w600)),
             const SizedBox(height: 3),
-            ..._bullets(e).take(3).map((b) => Text('- ' + b, style: const TextStyle(fontSize: 11, height: 1.4))),
+            ..._bullets(e).take(3).map((b) => Text('- $b', style: const TextStyle(fontSize: 11, height: 1.4))),
           ]))),
         ],
         if (_list('skills').isNotEmpty) ...[

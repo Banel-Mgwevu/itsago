@@ -1,3 +1,4 @@
+import 'app_log.dart';
 import 'dart:convert';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -211,7 +212,7 @@ class NotificationService {
         if (i.isUpcoming) await _scheduleForInterview(i);
       }
       _scheduledInterviews = interviews;
-    } catch (e) { print('Error scheduling: $e'); }
+    } catch (e) { appLog('Error scheduling: $e'); }
   }
 
   Future<void> _scheduleForInterview(CalendarEvent interview) async {
@@ -271,7 +272,7 @@ class NotificationService {
     final last  = prefs.getString(_lastMotivationKey);
     if (last == null || DateTime.now().difference(DateTime.parse(last)).inDays >= 3) {
       await _scheduleDaily();
-    } else { print('Motivation schedule current.'); }
+    } else { appLog('Motivation schedule current.'); }
   }
 
   // ── App lifecycle ─────────────────────────────────────────────
@@ -325,7 +326,7 @@ class NotificationService {
           iOS: const DarwinNotificationDetails(
             presentAlert: true, presentBadge: true, presentSound: true)),
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle);
-    } catch (e) { print('Schedule failed $id: $e'); }
+    } catch (e) { appLog('Schedule failed $id: $e'); }
   }
 
   void _onTapped(NotificationResponse r) {

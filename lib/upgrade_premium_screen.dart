@@ -1,7 +1,9 @@
+import 'app_log.dart';
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'main.dart';
+import 'store_config.dart';
 import 'subscription_service.dart';
 
 class UpgradePremiumScreen extends StatefulWidget {
@@ -25,16 +27,12 @@ class _UpgradePremiumScreenState extends State<UpgradePremiumScreen>
   late Animation<double> _starRotation;
   
   String _selectedPlan = 'monthly';
-  List<ProductDetails> _products = [];
+  ProductDetails? _monthly;
+  ProductDetails? _annual;
   bool _isLoading = false;
   bool _isLoadingProducts = true;
 
   final SubscriptionService _subscriptionService = SubscriptionService();
-
-  // Updated Product identifiers to match your Play Console setup
-  // Single source of truth lives in SubscriptionService (itsago_paid / itsagopaid, R80/month)
-  static const String monthlyProductId = SubscriptionService.monthlyProductId;
-  static const String annualProductId = SubscriptionService.annualProductId;  // not sold - card stays hidden
 
   @override
   void initState() {
@@ -62,7 +60,7 @@ class _UpgradePremiumScreenState extends State<UpgradePremiumScreen>
 
     _subscriptionService.onPremiumStatusChanged = (isPremium) {
       if (isPremium) {
-        print('Premium status activated');
+        appLog('Premium status activated');
       }
     };
   }
@@ -122,51 +120,39 @@ class _UpgradePremiumScreenState extends State<UpgradePremiumScreen>
     _starController.repeat();
   }
 
+  /// Prices come only from the store (same rule as the paywall). If it
+  /// doesn't answer, the screen shows a Try again state instead of a
+  /// made-up price. SubscriptionService picks the right product ids per
+  /// platform (App Store vs Google Play).
   Future<void> _loadProducts() async {
+    if (!_isLoadingProducts) setState(() => _isLoadingProducts = true);
     try {
-      final products = await _subscriptionService.getAvailableProducts();
-      setState(() {
-        _products = products;
-        _isLoadingProducts = false;
-      });
-      
-      if (_products.isEmpty) {
-        _showErrorDialog('No subscription plans available. Please try again later.');
-      }
+      await _subscriptionService.ensureReady();
     } catch (e) {
-      setState(() {
-        _isLoadingProducts = false;
-      });
-      _showErrorDialog('Failed to load subscription plans: ${e.toString()}');
+      appLog('Upgrade screen: loading products failed: $e');
     }
+    if (!mounted) return;
+    setState(() {
+      _monthly = _subscriptionService.monthlyProduct;
+      _annual = _subscriptionService.annualProduct;
+      if (_annual == null || _monthly == null) _selectedPlan = 'monthly';
+      _isLoadingProducts = false;
+    });
   }
 
-  ProductDetails? _getProductForPlan(String planId) {
-    if (_products.isEmpty) return null;
-    
-    try {
-      if (planId == 'monthly') {
-        return _products.firstWhere(
-          (product) => product.id == monthlyProductId,
-        );
-      } else if (planId == 'annual') {
-        return _products.firstWhere(
-          (product) => product.id == annualProductId,
-        );
-      }
-    } catch (e) {
-      print('Product not found for plan $planId: $e');
-    }
-    return null;
-  }
+  bool get _ready => _monthly != null;
 
-  String _getFormattedPrice(String planId) {
-    final product = _getProductForPlan(planId);
-    if (product != null) {
-      return product.price;
-    }
-    // Fallback prices - update these based on your actual pricing
-    return planId == 'monthly' ? 'R80.00' : '';
+  ProductDetails? _getProductForPlan(String planId) =>
+      planId == 'annual' ? _annual : _monthly;
+
+  /// "per year (save N%)" from the real store prices; plain "per year" if
+  /// the saving can't be worked out.
+  String get _annualPeriod {
+    final m = _monthly?.rawPrice ?? 0;
+    final a = _annual?.rawPrice ?? 0;
+    if (m <= 0 || a <= 0) return 'per year';
+    final save = ((1 - (a / 12) / m) * 100).round();
+    return save > 0 ? 'per year (save $save%)' : 'per year';
   }
 
   @override
@@ -199,7 +185,7 @@ class _UpgradePremiumScreenState extends State<UpgradePremiumScreen>
                           width: 200,
                           height: 200,
                           decoration: BoxDecoration(
-                            color: BauhausColors.yellow.withOpacity(0.8),
+                            color: BauhausColors.yellow.withValues(alpha: 0.8),
                             shape: BoxShape.circle,
                           ),
                         ),
@@ -213,7 +199,7 @@ class _UpgradePremiumScreenState extends State<UpgradePremiumScreen>
                         child: Container(
                           width: 250,
                           height: 150,
-                          color: BauhausColors.red.withOpacity(0.8),
+                          color: BauhausColors.red.withValues(alpha: 0.8),
                         ),
                       ),
                     ),
@@ -242,7 +228,7 @@ class _UpgradePremiumScreenState extends State<UpgradePremiumScreen>
                               child: Icon(
                                 Icons.star,
                                 size: 20 + (index * 4),
-                                color: BauhausColors.yellow.withOpacity(0.6),
+                                color: BauhausColors.yellow.withValues(alpha: 0.6),
                               ),
                             );
                           },
@@ -505,24 +491,43 @@ class _UpgradePremiumScreenState extends State<UpgradePremiumScreen>
                                   valueColor: AlwaysStoppedAnimation<Color>(BauhausColors.yellow),
                                 ),
                               )
+                            else if (!_ready)
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(20),
+                                decoration: BoxDecoration(
+                                  color: BauhausColors.white,
+                                  border: Border.all(color: BauhausColors.red, width: 3),
+                                ),
+                                child: Text(
+                                  "Couldn't load prices from ${StoreConfig.storeName}. "
+                                  'Check your data or Wi-Fi and tap Try again.',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: BauhausColors.black,
+                                  ),
+                                  textAlign: TextAlign.center,
+                                ),
+                              )
                             else ...[
                               // Monthly plan
                               _buildPricingPlan(
                                 'MONTHLY',
-                                _getFormattedPrice('monthly'),
+                                _monthly!.price,
                                 'per month',
                                 'monthly',
                                 BauhausColors.blue,
                               ),
-                              
+
                               const SizedBox(height: 15),
-                              
+
                               // Annual plan (only show if available)
-                              if (_getProductForPlan('annual') != null)
+                              if (_annual != null)
                                 _buildPricingPlan(
                                   'ANNUAL',
-                                  _getFormattedPrice('annual'),
-                                  'per year (save 17%)',
+                                  _annual!.price,
+                                  _annualPeriod,
                                   'annual',
                                   BauhausColors.red,
                                   isPopular: true,
@@ -545,18 +550,24 @@ class _UpgradePremiumScreenState extends State<UpgradePremiumScreen>
                                 ),
                               ),
                               child: MaterialButton(
-                                onPressed: _isLoadingProducts ? null : _upgradeToPremium,
+                                onPressed: _isLoadingProducts
+                                    ? null
+                                    : (_ready ? _upgradeToPremium : _loadProducts),
                                 child: Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     Icon(
-                                      Icons.rocket_launch,
+                                      _ready || _isLoadingProducts
+                                          ? Icons.rocket_launch
+                                          : Icons.refresh_rounded,
                                       color: BauhausColors.black,
                                       size: 28,
                                     ),
                                     const SizedBox(width: 15),
                                     Text(
-                                      _isLoadingProducts ? 'LOADING...' : 'UPGRADE NOW',
+                                      _isLoadingProducts
+                                          ? 'LOADING PRICES'
+                                          : (_ready ? 'UPGRADE NOW' : 'TRY AGAIN'),
                                       style: TextStyle(
                                         fontSize: 20,
                                         fontWeight: FontWeight.w900,
@@ -810,8 +821,9 @@ class _UpgradePremiumScreenState extends State<UpgradePremiumScreen>
     });
 
     try {
-      String productId = _selectedPlan == 'monthly' ? monthlyProductId : annualProductId;
-      await _subscriptionService.purchaseSubscription(productId);
+      // purchaseProduct takes the exact store product (works for both
+      // platforms and both Play base plans).
+      await _subscriptionService.purchaseProduct(product);
     } catch (e) {
       setState(() {
         _isLoading = false;

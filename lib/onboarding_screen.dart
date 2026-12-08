@@ -1,7 +1,6 @@
 ﻿import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import 'app_theme.dart';
-import 'main_menu_screen.dart';
 import 'purpose_selection_screen.dart';
 
 class OnboardingScreen extends StatefulWidget {
@@ -160,14 +159,14 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                     child: Container(width: 28, height: 28,
                       color: isAmber
                         ? AppColors.inkAt(0.1)
-                        : Colors.white.withOpacity(0.12))),
+                        : Colors.white.withValues(alpha: 0.12))),
                   Positioned(bottom: 10, left: 10,
                     child: Container(width: 8, height: 8,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: isAmber
                           ? AppColors.inkAt(0.15)
-                          : Colors.white.withOpacity(0.2)))),
+                          : Colors.white.withValues(alpha: 0.2)))),
                   Center(child: Icon(s.icon, size: 52, color: iconFg)),
                 ]))),
 

@@ -39,7 +39,6 @@ class CvBuilderChoiceScreen extends StatelessWidget {
                 dream: 'From overlooked to shortlisted.',
                 detail: "Upload your CV and we'll rewrite it so recruiters' "
                     'screening systems actually pick it up.',
-                tag: 'PREMIUM',
                 onTap: () => _open(context, ATSCVBuilderScreen(cameras: cameras)),
               ),
               const SizedBox(height: 16),
@@ -50,7 +49,6 @@ class CvBuilderChoiceScreen extends StatelessWidget {
                 dream: 'Every dream job starts with one page.',
                 detail: 'Fill in your details step by step, pick a design, '
                     'then download it with Premium.',
-                tag: 'PREMIUM',
                 onTap: () => _open(context, CvBuildFlowScreen(cameras: cameras)),
               ),
             ]),
@@ -68,7 +66,6 @@ class _Answer extends StatefulWidget {
   final String action;
   final String dream;
   final String detail;
-  final String tag;
   final VoidCallback onTap;
 
   const _Answer({
@@ -77,7 +74,6 @@ class _Answer extends StatefulWidget {
     required this.action,
     required this.dream,
     required this.detail,
-    required this.tag,
     required this.onTap,
   });
 
@@ -94,12 +90,11 @@ class _AnswerState extends State<_Answer> {
     final big    = widget.dark ? AppColors.amber : AppColors.ink;
     final strong = widget.dark ? Colors.white : AppColors.ink;
     final soft   = widget.dark ? Colors.white70 : AppColors.dim;
-    final tagFg  = widget.dark ? AppColors.amber : AppColors.blue;
     final dreamFg = widget.dark ? AppColors.amber : AppColors.blue;
 
     return Semantics(
       button: true,
-      label: '${widget.answer}. ${widget.dream} ${widget.action}. ${widget.tag}',
+      label: '${widget.answer}. ${widget.dream} ${widget.action}.',
       child: GestureDetector(
         onTapDown: (_) => setState(() => _pressed = true),
         onTapUp: (_) => setState(() => _pressed = false),
@@ -114,18 +109,11 @@ class _AnswerState extends State<_Answer> {
             border: AppBorders.ink2,
             boxShadow: _pressed ? const <BoxShadow>[] : const [AppShadows.hard5]),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(widget.answer,
-                  style: AppText.display.copyWith(fontSize: 52, color: big, height: 1)))),
-              const SizedBox(width: 12),
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(widget.tag,
-                  style: AppText.label.copyWith(color: tagFg, fontSize: 10, letterSpacing: 1.8))),
-            ]),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(widget.answer,
+                style: AppText.display.copyWith(fontSize: 52, color: big, height: 1))),
             const SizedBox(height: 10),
             Text(widget.dream,
               style: AppText.body.copyWith(

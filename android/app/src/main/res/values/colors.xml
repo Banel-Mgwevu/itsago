@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#FFFFFF</color>
+    <!-- Same cream as the Flutter splash (AppColors.cream) so launch -> app is seamless -->
+    <color name="splash_cream">#EDE8DC</color>
 </resources>

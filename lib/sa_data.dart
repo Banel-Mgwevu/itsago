@@ -1,5 +1,6 @@
 /// Reference data for the onboarding profile-setup flow.
 /// Institution lists last verified against DHET-referenced sources.
+library;
 
 enum InstitutionType { university, tvet, private_ }
 

@@ -1,3 +1,4 @@
+import 'app_log.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
@@ -13,6 +14,7 @@ import 'package:in_app_purchase_storekit/store_kit_wrappers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 
 class SubscriptionService {
   static final SubscriptionService _instance = SubscriptionService._internal();
@@ -121,7 +123,7 @@ class SubscriptionService {
 
   Future<void> initialize() async {
     if (kDebugMode) {
-      print('SubscriptionService: Initializing...');
+      appLog('SubscriptionService: Initializing...');
     }
     
     // Enable pending purchases on Android
@@ -134,9 +136,7 @@ class SubscriptionService {
     _isAvailable = await _inAppPurchase.isAvailable();
     
     if (!_isAvailable) {
-      if (kDebugMode) {
-        print('SubscriptionService: Store not available');
-      }
+      _reportStoreProblem('Store not available (isAvailable() returned false)');
       return;
     }
 
@@ -161,7 +161,7 @@ class SubscriptionService {
     await _syncWithFirestore();
     
     if (kDebugMode) {
-      print('SubscriptionService: Initialization complete');
+      appLog('SubscriptionService: Initialization complete');
     }
   }
 
@@ -169,26 +169,42 @@ class SubscriptionService {
     try {
       final ProductDetailsResponse response = await _inAppPurchase.queryProductDetails(_productIdsForPlatform);
       
+      if (response.error != null) {
+        _reportStoreProblem('Product query error: ${response.error!.code} '
+            '${response.error!.message}');
+      }
       if (response.notFoundIDs.isNotEmpty) {
-        if (kDebugMode) {
-          print('SubscriptionService: Products not found: ${response.notFoundIDs}');
-        }
+        _reportStoreProblem('Products not found: ${response.notFoundIDs.join(', ')} '
+            '(asked for ${_productIdsForPlatform.join(', ')})');
       }
       
       _products = _pickBasePlanOffers(response.productDetails);
       
       if (kDebugMode) {
-        print('SubscriptionService: Loaded ${_products.length} products');
+        appLog('SubscriptionService: Loaded ${_products.length} products');
         for (var product in _products) {
-          print('Product: ${product.id} - ${product.title} - ${product.price}');
+          appLog('Product: ${product.id} - ${product.title} - ${product.price}');
         }
       }
     } catch (e) {
-      if (kDebugMode) {
-        print('SubscriptionService: Error loading products: $e');
-      }
+      _reportStoreProblem('Error loading products: $e');
       rethrow;
     }
+  }
+
+  /// Store problems are logged in release builds too (appLog is debug-only),
+  /// so an empty paywall on a TestFlight or App Review device shows up in
+  /// Crashlytics as a non-fatal with the exact cause. Product ids and store
+  /// error codes only - no personal data.
+  void _reportStoreProblem(String message) {
+    final line = 'SubscriptionService [${Platform.operatingSystem}]: $message';
+    debugPrint(line);
+    try {
+      FirebaseCrashlytics.instance.log(line);
+      FirebaseCrashlytics.instance.recordError(
+          Exception(message), null,
+          reason: 'store products unavailable', fatal: false);
+    } catch (_) {}
   }
 
   /// On Android, Google Play returns one ProductDetails per base plan/offer
@@ -244,17 +260,13 @@ class SubscriptionService {
       throw Exception('Store not available');
     }
 
-    final ProductDetails? productDetails = _products.firstWhere(
+    final ProductDetails productDetails = _products.firstWhere(
       (product) => product.id == productId,
       orElse: () => throw Exception('Product not found: $productId'),
     );
 
-    if (productDetails == null) {
-      throw Exception('Product details not found for: $productId');
-    }
-
     if (kDebugMode) {
-      print('SubscriptionService: Starting purchase for ${productDetails.id}');
+      appLog('SubscriptionService: Starting purchase for ${productDetails.id}');
     }
 
     final PurchaseParam purchaseParam = PurchaseParam(
@@ -267,13 +279,13 @@ class SubscriptionService {
       );
       
       if (kDebugMode) {
-        print('SubscriptionService: Purchase initiated: $success');
+        appLog('SubscriptionService: Purchase initiated: $success');
       }
       
       return success;
     } catch (e) {
       if (kDebugMode) {
-        print('SubscriptionService: Purchase error: $e');
+        appLog('SubscriptionService: Purchase error: $e');
       }
       rethrow;
     }
@@ -284,7 +296,7 @@ class SubscriptionService {
   Future<bool> purchaseProduct(ProductDetails productDetails) async {
     if (!_isAvailable) throw Exception('Store not available');
     if (kDebugMode) {
-      print('SubscriptionService: Starting purchase for '
+      appLog('SubscriptionService: Starting purchase for '
           '${productDetails.id} (${_basePlanOf(productDetails) ?? 'default'})');
     }
     await _finishStaleIosTransactions();
@@ -309,13 +321,13 @@ class SubscriptionService {
             s == SKPaymentTransactionStateWrapper.restored) {
           await queue.finishTransaction(t);
           if (kDebugMode) {
-            print('SubscriptionService: finished stale iOS transaction '
+            appLog('SubscriptionService: finished stale iOS transaction '
                 '${t.payment.productIdentifier} ($s)');
           }
         }
       }
     } catch (e) {
-      if (kDebugMode) print('SubscriptionService: could not clear iOS queue: $e');
+      if (kDebugMode) appLog('SubscriptionService: could not clear iOS queue: $e');
     }
   }
 
@@ -326,13 +338,13 @@ class SubscriptionService {
 
     try {
       if (kDebugMode) {
-        print('SubscriptionService: Restoring purchases...');
+        appLog('SubscriptionService: Restoring purchases...');
       }
       
       await _inAppPurchase.restorePurchases();
     } catch (e) {
       if (kDebugMode) {
-        print('SubscriptionService: Restore error: $e');
+        appLog('SubscriptionService: Restore error: $e');
       }
       rethrow;
     }
@@ -354,7 +366,7 @@ class SubscriptionService {
       await _inAppPurchase.restorePurchases();
     } catch (e) {
       if (kDebugMode) {
-        print('SubscriptionService: Error checking existing purchases: $e');
+        appLog('SubscriptionService: Error checking existing purchases: $e');
       }
     }
   }
@@ -363,14 +375,14 @@ class SubscriptionService {
   Future<void> checkSubscriptionStatus() async {
     try {
       if (kDebugMode) {
-        print('SubscriptionService: Checking subscription status...');
+        appLog('SubscriptionService: Checking subscription status...');
       }
       await _checkExistingPurchases();
       await _refreshEntitlement();
       await _syncWithFirestore();
     } catch (e) {
       if (kDebugMode) {
-        print('SubscriptionService: Error checking subscription status: $e');
+        appLog('SubscriptionService: Error checking subscription status: $e');
       }
     }
   }
@@ -402,7 +414,7 @@ class SubscriptionService {
       };
     } catch (e) {
       if (kDebugMode) {
-        print('SubscriptionService: Error getting subscription info: $e');
+        appLog('SubscriptionService: Error getting subscription info: $e');
       }
       return {
         'isPremium': false,
@@ -418,7 +430,7 @@ class SubscriptionService {
     final user = _auth.currentUser;
     if (user == null) {
       if (kDebugMode) {
-        print('SubscriptionService: No authenticated user, skipping Firestore sync');
+        appLog('SubscriptionService: No authenticated user, skipping Firestore sync');
       }
       return;
     }
@@ -447,7 +459,7 @@ class SubscriptionService {
       
     } catch (e) {
       if (kDebugMode) {
-        print('SubscriptionService: Error syncing with Firestore: $e');
+        appLog('SubscriptionService: Error syncing with Firestore: $e');
       }
     }
   }
@@ -484,70 +496,12 @@ class SubscriptionService {
       return null;
     } catch (e) {
       if (kDebugMode) {
-        print('SubscriptionService: Error getting subscription from Firestore: $e');
+        appLog('SubscriptionService: Error getting subscription from Firestore: $e');
       }
       return null;
     }
   }
 
-  Future<void> _saveSubscriptionToFirestore(Map<String, dynamic> subscriptionData) async {
-    final user = _auth.currentUser;
-    if (user == null) {
-      if (kDebugMode) {
-        print('SubscriptionService: No authenticated user, cannot save to Firestore');
-      }
-      return;
-    }
-
-    try {
-      final docRef = _firestore
-          .collection('users')
-          .doc(user.uid)
-          .collection('subscriptions')
-          .doc('current');
-
-      await docRef.set({
-        'userId': user.uid,
-        'isPremium': subscriptionData['isPremium'] ?? false,
-        'productId': subscriptionData['productId'],
-        'purchaseId': subscriptionData['purchaseId'],
-        'purchaseDate': subscriptionData['purchaseDate'] != null 
-            ? Timestamp.fromDate(subscriptionData['purchaseDate'] as DateTime)
-            : null,
-        'platform': Platform.isAndroid ? 'android' : 'ios',
-        'isActive': subscriptionData['isActive'] ?? true,
-        'expiryDate': subscriptionData['expiryDate'] != null 
-            ? Timestamp.fromDate(subscriptionData['expiryDate'] as DateTime)
-            : null,
-        'lastUpdated': FieldValue.serverTimestamp(),
-        'userEmail': user.email,
-      }, SetOptions(merge: true));
-
-      // Also save to purchase history
-      await _firestore
-          .collection('users')
-          .doc(user.uid)
-          .collection('purchase_history')
-          .add({
-        'userId': user.uid,
-        'productId': subscriptionData['productId'],
-        'purchaseId': subscriptionData['purchaseId'],
-        'purchaseDate': subscriptionData['purchaseDate'] != null 
-            ? Timestamp.fromDate(subscriptionData['purchaseDate'] as DateTime)
-            : null,
-        'platform': Platform.isAndroid ? 'android' : 'ios',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-
-      if (kDebugMode) {
-        print('SubscriptionService: Subscription saved to Firestore successfully');
-      }
-    } catch (e) {
-      if (kDebugMode) {
-        print('SubscriptionService: Error saving subscription to Firestore: $e');
-      }
-    }
-  }
 
   Future<void> _updateLocalFromFirestore(Map<String, dynamic> firestoreData) async {
     try {
@@ -569,48 +523,20 @@ class SubscriptionService {
       }
       
       if (kDebugMode) {
-        print('SubscriptionService: Local storage updated from Firestore');
+        appLog('SubscriptionService: Local storage updated from Firestore');
       }
     } catch (e) {
       if (kDebugMode) {
-        print('SubscriptionService: Error updating local from Firestore: $e');
+        appLog('SubscriptionService: Error updating local from Firestore: $e');
       }
     }
   }
 
-  Future<void> _uploadLocalSubscriptionToFirestore() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final isPremium = prefs.getBool('is_premium') ?? false;
-      
-      if (!isPremium) return;
-      
-      final subscriptionData = {
-        'isPremium': isPremium,
-        'productId': prefs.getString('premium_product_id'),
-        'purchaseId': prefs.getString('purchase_id'),
-        'purchaseDate': prefs.getInt('purchase_date') != null 
-            ? DateTime.fromMillisecondsSinceEpoch(prefs.getInt('purchase_date')!)
-            : null,
-        'isActive': true,
-      };
-      
-      await _saveSubscriptionToFirestore(subscriptionData);
-      
-      if (kDebugMode) {
-        print('SubscriptionService: Local subscription uploaded to Firestore');
-      }
-    } catch (e) {
-      if (kDebugMode) {
-        print('SubscriptionService: Error uploading local subscription to Firestore: $e');
-      }
-    }
-  }
 
   void _onPurchaseUpdate(List<PurchaseDetails> purchaseDetailsList) async {
     for (final PurchaseDetails purchaseDetails in purchaseDetailsList) {
       if (kDebugMode) {
-        print('SubscriptionService: Processing purchase: ${purchaseDetails.productID}, Status: ${purchaseDetails.status}');
+        appLog('SubscriptionService: Processing purchase: ${purchaseDetails.productID}, Status: ${purchaseDetails.status}');
       }
       
       await _handlePurchase(purchaseDetails);
@@ -645,7 +571,7 @@ class SubscriptionService {
         }
         
         if (kDebugMode) {
-          print('SubscriptionService: Purchase successful for ${purchaseDetails.productID}');
+          appLog('SubscriptionService: Purchase successful for ${purchaseDetails.productID}');
         }
       } else {
         onPurchaseError?.call('Purchase verification failed');
@@ -660,7 +586,7 @@ class SubscriptionService {
       final errorMessage = error?.message ?? 'Unknown purchase error';
       
       if (kDebugMode) {
-        print('SubscriptionService: Purchase error: $errorMessage');
+        appLog('SubscriptionService: Purchase error: $errorMessage');
       }
       
       onPurchaseError?.call(errorMessage);
@@ -671,7 +597,7 @@ class SubscriptionService {
 
     } else if (purchaseDetails.status == PurchaseStatus.canceled) {
       if (kDebugMode) {
-        print('SubscriptionService: Purchase cancelled by user');
+        appLog('SubscriptionService: Purchase cancelled by user');
       }
       onPurchaseError?.call('Purchase cancelled');
       _events.add(const SubscriptionEvent(SubscriptionEventType.cancelled));
@@ -680,7 +606,7 @@ class SubscriptionService {
     if (purchaseDetails.pendingCompletePurchase) {
       await _inAppPurchase.completePurchase(purchaseDetails);
       if (kDebugMode) {
-        print('SubscriptionService: Purchase completed');
+        appLog('SubscriptionService: Purchase completed');
       }
     }
   }
@@ -690,7 +616,7 @@ class SubscriptionService {
     // In production, you should verify the purchase on your backend server
     
     if (kDebugMode) {
-      print('SubscriptionService: Verifying purchase ${purchaseDetails.productID}');
+      appLog('SubscriptionService: Verifying purchase ${purchaseDetails.productID}');
     }
     
     try {
@@ -707,7 +633,7 @@ class SubscriptionService {
       return res['active'] == true;
     } catch (e) {
       if (kDebugMode) {
-        print('SubscriptionService: Purchase verification error: $e');
+        appLog('SubscriptionService: Purchase verification error: $e');
       }
       return false;
     }
@@ -733,15 +659,15 @@ class SubscriptionService {
       await prefs.setInt('purchase_date', DateTime.now().millisecondsSinceEpoch);
 
       // Firestore is written by the server (verifySubscription), not here.
-      if (kDebugMode) print('SubscriptionService: verified $subscriptionData');
+      if (kDebugMode) appLog('SubscriptionService: verified $subscriptionData');
       
       if (kDebugMode) {
-        print('SubscriptionService: Premium activated for product ${purchaseDetails.productID}');
+        appLog('SubscriptionService: Premium activated for product ${purchaseDetails.productID}');
       }
       
     } catch (e) {
       if (kDebugMode) {
-        print('SubscriptionService: Error activating premium: $e');
+        appLog('SubscriptionService: Error activating premium: $e');
       }
       rethrow;
     }
@@ -762,23 +688,6 @@ class SubscriptionService {
     return start.add(Duration(days: days + 2));
   }
 
-  /// iOS: switch premium off once the last known paid period has ended
-  /// and no renewal has arrived. (Full server-side App Store verification
-  /// is planned together with the Google Play server check.)
-  Future<void> _refreshIosEntitlement() async {
-    try {
-      final data = await _getSubscriptionFromFirestore();
-      if (data == null || data['platform'] != 'ios') return;
-      final expiry = data['expiryDate'];
-      final active = (data['isPremium'] ?? false) == true && (data['isActive'] ?? false) == true;
-      if (active && expiry is DateTime && expiry.isBefore(DateTime.now())) {
-        await _deactivatePremium();
-        onPremiumStatusChanged?.call(false);
-      }
-    } catch (e) {
-      if (kDebugMode) print('SubscriptionService: iOS entitlement check failed: $e');
-    }
-  }
 
   /// Re-checks the subscription with the store via the server, catching
   /// renewals, cancellations and refunds. Fails open on network errors.
@@ -796,7 +705,7 @@ class SubscriptionService {
       Analytics.setPremium(active);
       if (was != active) onPremiumStatusChanged?.call(active);
     } catch (e) {
-      if (kDebugMode) print('SubscriptionService: server refresh failed (kept as is): $e');
+      if (kDebugMode) appLog('SubscriptionService: server refresh failed (kept as is): $e');
     }
   }
 
@@ -813,7 +722,7 @@ class SubscriptionService {
 
       if (response.error != null) {
         if (kDebugMode) {
-          print('SubscriptionService: Could not query Play purchases '
+          appLog('SubscriptionService: Could not query Play purchases '
               '(${response.error!.message}) - leaving premium unchanged');
         }
         return;
@@ -836,12 +745,12 @@ class SubscriptionService {
         await _deactivatePremium();
         onPremiumStatusChanged?.call(false);
         if (kDebugMode) {
-          print('SubscriptionService: No active subscription on Play - premium switched off');
+          appLog('SubscriptionService: No active subscription on Play - premium switched off');
         }
       }
     } catch (e) {
       if (kDebugMode) {
-        print('SubscriptionService: Error refreshing entitlement: $e');
+        appLog('SubscriptionService: Error refreshing entitlement: $e');
       }
     }
   }
@@ -860,7 +769,7 @@ class SubscriptionService {
     } else {
       // User signed out - optionally clear local data or keep it
       if (kDebugMode) {
-        print('SubscriptionService: User signed out');
+        appLog('SubscriptionService: User signed out');
       }
     }
   }
@@ -872,13 +781,13 @@ class SubscriptionService {
 
   void _updateStreamOnDone() {
     if (kDebugMode) {
-      print('SubscriptionService: Purchase stream closed');
+      appLog('SubscriptionService: Purchase stream closed');
     }
   }
 
   void _updateStreamOnError(dynamic error) {
     if (kDebugMode) {
-      print('SubscriptionService: Purchase stream error: $error');
+      appLog('SubscriptionService: Purchase stream error: $error');
     }
     onPurchaseError?.call('Purchase stream error: $error');
   }
@@ -947,7 +856,7 @@ class PremiumStatus {
       return prefs.getBool('is_premium') ?? false;
     } catch (e) {
       if (kDebugMode) {
-        print('PremiumStatus: Error checking premium status: $e');
+        appLog('PremiumStatus: Error checking premium status: $e');
       }
       // Fallback to local storage on error
       try {
@@ -981,7 +890,7 @@ class PremiumStatus {
       return prefs.getString('premium_product_id');
     } catch (e) {
       if (kDebugMode) {
-        print('PremiumStatus: Error getting premium product ID: $e');
+        appLog('PremiumStatus: Error getting premium product ID: $e');
       }
       return null;
     }
@@ -1012,7 +921,7 @@ class PremiumStatus {
       await prefs.remove('purchase_date');
     } catch (e) {
       if (kDebugMode) {
-        print('PremiumStatus: Error clearing premium status: $e');
+        appLog('PremiumStatus: Error clearing premium status: $e');
       }
     }
   }
@@ -1047,7 +956,7 @@ class PremiumStatus {
       }).toList();
     } catch (e) {
       if (kDebugMode) {
-        print('PremiumStatus: Error getting subscription history: $e');
+        appLog('PremiumStatus: Error getting subscription history: $e');
       }
       return [];
     }
