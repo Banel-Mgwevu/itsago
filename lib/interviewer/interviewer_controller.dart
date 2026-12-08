@@ -38,11 +38,12 @@ class InterviewerFrameNotifier extends ChangeNotifier {
 class InterviewerController {
   InterviewerController({
     required this.renderer,
-    required this.name,
+    required String name,
     InterviewerStyle style = InterviewerStyle.friendly,
     int seed = 0,
     bool reduceMotion = false,
-  })  : _behavior = InterviewerBehavior(seed: seed, reduceMotion: reduceMotion),
+  })  : _fallbackName = name,
+        _behavior = InterviewerBehavior(seed: seed, reduceMotion: reduceMotion),
         _machine = InterviewerStateMachine() {
     pose.style = style;
     pose.state = _machine.state;
@@ -51,8 +52,10 @@ class InterviewerController {
 
   final InterviewerRenderer renderer;
 
-  /// The interviewer's name (from the character).
-  final String name;
+  final String _fallbackName;
+
+  /// The interviewer's name: the loaded character's, else the default.
+  String get name => renderer.characterName ?? _fallbackName;
 
   final InterviewerStateMachine _machine;
   final InterviewerBehavior _behavior;

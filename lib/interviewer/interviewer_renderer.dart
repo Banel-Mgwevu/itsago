@@ -24,6 +24,14 @@ abstract class InterviewerRenderer {
   /// 'vector' or 'sprite' (matches the Remote Config value).
   String get kind;
 
+  /// Character on screen once initialised (null if the renderer has no
+  /// notion of characters or is not ready).
+  String? get characterId => null;
+
+  /// Display name of that character; the interviewer introduces herself
+  /// with it.
+  String? get characterName => null;
+
   /// Loads character data and assets. Throws [InterviewerRendererException]
   /// on failure. Must not leave resources half-allocated when it throws.
   Future<void> initialize();

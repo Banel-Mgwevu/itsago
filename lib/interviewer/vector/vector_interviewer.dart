@@ -30,6 +30,12 @@ class VectorInterviewer extends InterviewerRenderer {
   @override
   String get kind => 'vector';
 
+  @override
+  String? get characterId => character.id;
+
+  @override
+  String? get characterName => character.name;
+
   bool get isReady => _art != null;
 
   @override
