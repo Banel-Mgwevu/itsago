@@ -102,7 +102,6 @@ class _InterviewScreenState extends State<InterviewScreen> {
 
     final interviewer = _interviewer;
     if (interviewer != null) {
-      _mgr.interviewerName = interviewer.name;
       interviewer.attachSpeech(_mgr.speechEvents);
       // Waiting room: camera/mic warm up while she loads (on-device, fast).
       _connecting = true;
@@ -115,6 +114,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
         if (!mounted || !_connecting) return; // skipped already
         setState(() { _connecting = false; _animatedMode = ok; });
         _mgr.animatedInterviewer = ok;
+        if (ok) _mgr.interviewerName = interviewer.name; // the loaded character's name
         if (!ok) _disposeInterviewer();
         _mgr.startQuestionFlow();
       });
