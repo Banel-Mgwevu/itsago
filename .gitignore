@@ -93,3 +93,4 @@ firestore-debug.log
 
 # Backups of deployed Firestore rules
 firestore.rules.backup-*
+backups-*/
