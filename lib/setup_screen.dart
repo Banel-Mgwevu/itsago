@@ -3,6 +3,7 @@ import 'package:camera/camera.dart';
 import 'app_theme.dart';
 import 'loading_screen.dart';
 import 'paywall.dart';
+import 'notification_service.dart';
 import 'analytics_service.dart';
 
 class SetupScreen extends StatefulWidget {
@@ -58,6 +59,9 @@ class _SetupScreenState extends State<SetupScreen>
     _starting = false;
     if (!allowed || !mounted) return;
     Analytics.interviewStarted(_showRole && _roleCtrl.text.trim().isNotEmpty);
+    NotificationService().rememberPractice(
+      role: _showRole ? _roleCtrl.text.trim() : null,
+      company: _companyCtrl.text.trim());
 
     Navigator.of(context).push(PageRouteBuilder(
       pageBuilder: (_, __, ___) => LoadingScreen(

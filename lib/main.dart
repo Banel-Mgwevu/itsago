@@ -105,7 +105,9 @@ Future<void> _initInBackground() async {
     // Remote config and notifications are independent - load together.
     await Future.wait([
       RemoteConfigService.init().catchError((_) {}),
-      NotificationService().initialize().catchError((_) {}),
+      NotificationService().initialize()
+          .then((_) => NotificationService().reschedule())
+          .catchError((_) {}),
     ]);
   } catch (e) {
     // Nothing here is required to open the app - log and carry on.
@@ -136,9 +138,7 @@ class _ItagoAppState extends State<ItagoApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
-    if (state == AppLifecycleState.paused) {
-      NotificationService().onAppPaused();
-    } else if (state == AppLifecycleState.resumed) {
+    if (state == AppLifecycleState.resumed) {
       NotificationService().onAppResumed();
     }
   }

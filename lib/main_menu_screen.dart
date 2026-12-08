@@ -18,6 +18,9 @@ import 'purchase_service.dart';
 import 'interviewer/character_picker_screen.dart';
 import 'interviewer/interviewer_characters.dart';
 import 'terms_update_sheet.dart';
+import 'notification_service.dart';
+import 'reminder_planner.dart';
+import 'job_specific_setup_screen.dart';
 
 // Short aliases for the design-system colours used throughout this screen.
 const Color _ink   = AppColors.ink;
@@ -40,7 +43,66 @@ class _MainMenuScreenState extends State<MainMenuScreen>
       AnimationController(vsync: this, duration: const Duration(milliseconds: 650))..forward();
 
   @override
-  void dispose() { _ac.dispose(); super.dispose(); }
+  void dispose() {
+    NotificationService().tappedRoute.removeListener(_openTappedRoute);
+    _ac.dispose();
+    super.dispose();
+  }
+
+  /// Opens the screen a tapped reminder mentions (also when the tap
+  /// launched the app).
+  Future<void> _openTappedRoute() async {
+    final route = NotificationService().takeTappedRoute();
+    if (route == null || !mounted) return;
+    final cameras = widget.cameras.isNotEmpty
+        ? widget.cameras
+        : await availableCameras().catchError((_) => <CameraDescription>[]);
+    if (!mounted) return;
+    switch (route) {
+      case ReminderRoute.practiceRole:
+        final prefs = await SharedPreferences.getInstance();
+        if (!mounted) return;
+        _push(JobSpecificSetupScreen(cameras: cameras,
+          initialJobTitle: prefs.getString(NotificationService.roleKey),
+          initialCompany: prefs.getString(NotificationService.companyKey)));
+      case ReminderRoute.cvBuilder:
+        _push(CvBuilderChoiceScreen(cameras: cameras));
+      default:
+        _push(SetupScreen(cameras: cameras));
+    }
+  }
+
+  /// Menu > Notifications: one switch, honest about the system setting.
+  Future<void> _openNotificationSettings() async {
+    final n = NotificationService();
+    var on = await n.isOn();
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      builder: (sheet) => StatefulBuilder(builder: (sheet, setSheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('NOTIFICATIONS', style: AppText.title.copyWith(color: _ink)),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: on,
+              activeThumbColor: _blue,
+              title: Text('Practice reminders', style: AppText.body.copyWith(color: _ink, fontWeight: FontWeight.w700)),
+              subtitle: Text('At most 3 a week, never between 20:00 and 08:00. No scores or CV details on your lock screen.',
+                style: AppText.caption),
+              onChanged: (v) async {
+                final now = await n.setEnabled(v);
+                setSheet(() => on = now);
+                if (v && !now && mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(
+                    'Notifications are off for ITSAGO in your phone settings. Turn them on there to get reminders.')));
+                }
+              }),
+          ])))));
+  }
 
   Animation<double> _fade(double a, double b) => Tween<double>(begin: 0, end: 1)
       .animate(CurvedAnimation(parent: _ac, curve: Interval(a, b, curve: Curves.easeOut)));
@@ -54,10 +116,12 @@ class _MainMenuScreenState extends State<MainMenuScreen>
   @override
   void initState() {
     super.initState();
+    NotificationService().tappedRoute.addListener(_openTappedRoute);
     InterviewerCharacters().hasChoice().then((v) {
       if (mounted && v != _interviewerChoice) setState(() => _interviewerChoice = v);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _openTappedRoute();
       _showWelcomeIfFirst();
       _checkMaintenance();
       _checkAnnouncement();
@@ -606,6 +670,10 @@ class _MainMenuScreenState extends State<MainMenuScreen>
         _dItem(icon: Icons.info_outline_rounded, title: 'ABOUT ITSAGO',
           sub: 'About the app', accent: _amber,
           onTap: () { Navigator.pop(context); _push(AboutScreen(cameras: widget.cameras)); }),
+        const SizedBox(height: 10),
+        _dItem(icon: Icons.notifications_rounded, title: 'NOTIFICATIONS',
+          sub: 'Practice reminders on or off', accent: _amber,
+          onTap: () { Navigator.pop(context); _openNotificationSettings(); }),
         const SizedBox(height: 10),
         _dItem(icon: Icons.shield_rounded, title: 'MY DATA & PRIVACY',
           sub: 'POPIA rights - delete your data', accent: _blue,

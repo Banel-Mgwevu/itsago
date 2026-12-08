@@ -9,7 +9,6 @@ import 'celebration.dart';
 import 'main.dart';
 import 'main_menu_screen.dart';
 import 'onboarding_screen.dart';
-import 'notification_service.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -92,8 +91,6 @@ class _SplashScreenState extends State<SplashScreen>
   Future<void> _navigate(Future<(List<CameraDescription>, User?)> boot) async {
     try {
       final (cameras, user) = await boot;
-      if (!mounted) return;
-      await NotificationService().checkAndRequestPermissions();
       if (!mounted) return;
       Navigator.of(context).pushReplacement(PageRouteBuilder(
         pageBuilder: (_, __, ___) => user != null

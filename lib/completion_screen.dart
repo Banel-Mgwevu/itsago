@@ -38,6 +38,38 @@ class _CompletionScreenState extends State<CompletionScreen>
   Future<({int count, double? best})?>? _history;
   InterviewCelebration? _celebration;
   bool _showConfetti = false;
+  bool _offerReminders = false;
+
+  Widget _remindersCard() => Container(
+    width: double.infinity,
+    margin: const EdgeInsets.only(bottom: 16),
+    padding: const EdgeInsets.all(16),
+    decoration: AppDecorations.card,
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Want a gentle reminder to practise?',
+        style: AppText.title.copyWith(color: AppColors.ink)),
+      const SizedBox(height: 4),
+      Text('At most 3 a week, never at night. Turn them off any time in the menu.',
+        style: AppText.caption),
+      const SizedBox(height: 12),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: AppColors.blue),
+          onPressed: () async {
+            setState(() => _offerReminders = false);
+            final n = NotificationService();
+            await n.requestSystemPermission();
+            await n.reschedule();
+          },
+          child: const Text('Yes please')),
+        TextButton(
+          onPressed: () {
+            setState(() => _offerReminders = false);
+            NotificationService().declineReminders();
+          },
+          child: const Text('No thanks')),
+      ]),
+    ]));
 
   /// Finished properly: nothing skipped by leaving early, and at least
   /// one answer was scored.
@@ -62,6 +94,12 @@ class _CompletionScreenState extends State<CompletionScreen>
       _showConfetti = c.confetti && !AppMotion.reduced(context);
     });
     AppMotion.tap();
+    // First finished interview: offer reminders (instead of asking at
+    // first launch).
+    final n = NotificationService();
+    if (!await n.wasAsked() && !await n.systemAllowed() && mounted) {
+      setState(() => _offerReminders = true);
+    }
   }
 
   @override
@@ -215,12 +253,8 @@ class _CompletionScreenState extends State<CompletionScreen>
         final clean = raw.replaceAll('```json','').replaceAll('```','').trim();
         final data  = jsonDecode(clean) as Map<String, dynamic>;
         if (mounted) setState(() => _aiFeedback = data);
-        // Trigger score-based notification
-        final avgConfidence = _avgConfidence;
-        await NotificationService().onInterviewCompleted(
-            avgScore:      avgConfidence,
-            company:       widget.company,
-            questionCount: widget.allResults.length);
+        // Plan practice reminders afresh (no score notifications).
+        NotificationService().onPractised();
         // Save session to Firestore
         await ProgressService.saveSession(
           company:    widget.company,
@@ -230,9 +264,7 @@ class _CompletionScreenState extends State<CompletionScreen>
         return;
     } catch (_) {
       try {
-        final avgConf = _avgConfidence;
-        await NotificationService().onInterviewCompleted(
-            avgScore: avgConf, company: widget.company, questionCount: widget.allResults.length);
+        NotificationService().onPractised();
         await ProgressService.saveSession(
           company: widget.company, jobTitle: '', results: widget.allResults, aiFeedback: null);
       } catch (_) {}
@@ -536,6 +568,7 @@ class _CompletionScreenState extends State<CompletionScreen>
                 children: [
                 if (_celebration != null)
                   CelebrationBanner(celebration: _celebration!),
+                if (_offerReminders) _remindersCard(),
 
                 // - Grade card -
                 FadeTransition(opacity: _fade(0.0, 0.5),
