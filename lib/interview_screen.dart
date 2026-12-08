@@ -1,9 +1,14 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import 'app_theme.dart';
 import 'avatar_interviewer.dart';
 import 'completion_screen.dart';
 import 'interview_manager.dart';
+import 'interviewer/animated_interviewer_view.dart';
+import 'interviewer/interviewer_controller.dart';
+import 'interviewer/interviewer_factory.dart';
+import 'interviewer/interviewer_flags.dart';
 
 class InterviewScreen extends StatefulWidget {
   final List<CameraDescription> cameras;
@@ -53,12 +58,27 @@ class _InterviewScreenState extends State<InterviewScreen> {
   bool _captions    = true;
   double _wrapUp    = 0; // 0..1 "moving on" after they go quiet
 
+  // On-device animated interviewer (default). Falls back to voice-only.
+  InterviewerController? _interviewer;
+  bool _animatedMode = false; // she's on screen
+
+  /// Live avatar (Anam) or animated interviewer on the call screen.
+  bool get _faceToFace => _avatarMode || _animatedMode;
+
   @override
   void initState() {
     super.initState();
-    if (AvatarInterviewer.enabled) {
-      _avatar = AvatarInterviewer(questionCount: widget.questions.length);
-      _avatar!.state.addListener(_onAvatarState);
+    final flags = InterviewerFlags();
+    switch (flags.mode) {
+      case InterviewerMode.animated:
+        _interviewer = InterviewerFactory.create(
+            flags: flags, interviewStyle: widget.interviewStyle);
+        _interviewer!.failure.addListener(_onInterviewerFailure);
+      case InterviewerMode.anam:
+        _avatar = AvatarInterviewer(questionCount: widget.questions.length);
+        _avatar!.state.addListener(_onAvatarState);
+      case InterviewerMode.voice:
+        break;
     }
     _mgr = InterviewManager(
       avatar: _avatar,
@@ -79,6 +99,27 @@ class _InterviewScreenState extends State<InterviewScreen> {
             duration: const Duration(seconds: 2)));
         }
       });
+
+    final interviewer = _interviewer;
+    if (interviewer != null) {
+      _mgr.interviewerName = interviewer.name;
+      interviewer.attachSpeech(_mgr.speechEvents);
+      // Waiting room: camera/mic warm up while she loads (on-device, fast).
+      _connecting = true;
+      final started = DateTime.now();
+      Future.wait<Object?>([_mgr.warmUp(), interviewer.initialize()]).then((r) async {
+        final ok = r[1] == true;
+        // A short "joining" beat so the room doesn't just flash.
+        final wait = const Duration(milliseconds: 1200) - DateTime.now().difference(started);
+        if (wait > Duration.zero) await Future.delayed(wait);
+        if (!mounted || !_connecting) return; // skipped already
+        setState(() { _connecting = false; _animatedMode = ok; });
+        _mgr.animatedInterviewer = ok;
+        if (!ok) _disposeInterviewer();
+        _mgr.startQuestionFlow();
+      });
+      return;
+    }
 
     if (_avatar == null) {
       _mgr.startQuestionFlow();
@@ -122,8 +163,35 @@ class _InterviewScreenState extends State<InterviewScreen> {
   void _skipAvatar() {
     if (!_connecting) return;
     _avatar?.end();
-    setState(() { _connecting = false; _avatarMode = false; });
+    _disposeInterviewer();
+    setState(() { _connecting = false; _avatarMode = false; _animatedMode = false; });
+    _mgr.animatedInterviewer = false;
     _mgr.startQuestionFlow();
+  }
+
+  /// The animated interviewer failed (renderer, assets): keep going with
+  /// the voice-only interviewer, without losing any progress.
+  void _onInterviewerFailure() {
+    if (_interviewer?.failure.value == null || !mounted) return;
+    _mgr.animatedInterviewer = false;
+    if (!_animatedMode) return; // still connecting: the init path handles it
+    setState(() => _animatedMode = false);
+    _disposeInterviewer();
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Video interviewer unavailable - continuing with voice.',
+        style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white)),
+      backgroundColor: Color(0xFF1A1C2A),
+      behavior: SnackBarBehavior.floating,
+      duration: Duration(seconds: 3)));
+  }
+
+  void _disposeInterviewer() {
+    final c = _interviewer;
+    if (c == null) return;
+    _interviewer = null;
+    c.failure.removeListener(_onInterviewerFailure);
+    // After this frame, so nothing still painting holds a disposed renderer.
+    WidgetsBinding.instance.addPostFrameCallback((_) => c.dispose());
   }
 
   void _onAvatarState() {
@@ -146,6 +214,9 @@ class _InterviewScreenState extends State<InterviewScreen> {
     _avatar?.state.removeListener(_onAvatarState);
     _mgr.dispose();
     _avatar?.dispose();
+    _interviewer?.failure.removeListener(_onInterviewerFailure);
+    _interviewer?.dispose();
+    _interviewer = null;
     super.dispose();
   }
 
@@ -185,6 +256,11 @@ class _InterviewScreenState extends State<InterviewScreen> {
       _currentAdaptedQ = s['currentAdaptedQuestion'] as String? ?? _currentAdaptedQ;
 
     });
+    final c = _interviewer;
+    if (c != null && !c.isDisposed) {
+      c.setCandidateTurn(_isRecording);
+      if (s['interviewerSigningOff'] == true) c.beginGoodbye();
+    }
   }
 
   void _onComplete(List<Map<String, dynamic>> results) {
@@ -237,7 +313,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
     child: _isExiting
          ? _loadingScreen(label: 'FINISHING UP YOUR\nLAST ANSWER...')
          : _connecting  ? _waitingRoom()
-         : _avatarMode && _showCamera ? _callScreen()
+         : _faceToFace && _showCamera ? _callScreen()
          : _showQuestion ? _questionScreen()
          : _showCamera  ? _cameraScreen()
          : _loadingScreen());
@@ -247,9 +323,28 @@ class _InterviewScreenState extends State<InterviewScreen> {
   // Keeps the same avatar video alive from the waiting room into the call.
   final GlobalKey _avatarKey = GlobalKey();
 
-  Widget _avatarVideo() => AvatarView(key: _avatarKey, avatar: _avatar!);
+  final GlobalKey _animatedKey = GlobalKey();
 
-  String get _interviewerName => _avatar?.name ?? 'Lizzy';
+  Widget _avatarVideo() {
+    final c = _interviewer;
+    if (_animatedMode && c != null) {
+      return ClipRRect(
+        key: _animatedKey,
+        borderRadius: BorderRadius.circular(18),
+        child: AnimatedInterviewerView(controller: c));
+    }
+    if (_avatar == null) return const ColoredBox(color: _callBg);
+    return AvatarView(key: _avatarKey, avatar: _avatar!);
+  }
+
+  String get _interviewerName =>
+      _animatedMode && _interviewer != null ? _interviewer!.name : _avatar?.name ?? 'Lizzy';
+
+  static final ValueNotifier<bool> _silent = ValueNotifier(false);
+
+  /// True while the interviewer is talking (either kind).
+  ValueListenable<bool> get _herTurn =>
+      _animatedMode && _interviewer != null ? _interviewer!.speaking : _avatar?.speaking ?? _silent;
 
   String get _questionText => _currentAdaptedQ.isNotEmpty
       ? _currentAdaptedQ : widget.questions[_qIdx];
@@ -297,7 +392,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
     body: Stack(children: [
       // Mounted (and painted) now so the video can start, but covered
       // until she's live.
-      Positioned.fill(child: _avatarVideo()),
+      if (_avatar != null) Positioned.fill(child: _avatarVideo()),
       const Positioned.fill(child: ColoredBox(color: Color(0xFF0E0F16))),
       SafeArea(child: Padding(
         padding: const EdgeInsets.all(20),
@@ -419,7 +514,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
     ]));
 
   Widget _interviewerTile() => ValueListenableBuilder<bool>(
-    valueListenable: _avatar!.speaking,
+    valueListenable: _herTurn,
     builder: (_, herTurn, __) {
       return Stack(children: [
         // Her video. Rounded corners come from the page itself.
@@ -543,7 +638,7 @@ class _InterviewScreenState extends State<InterviewScreen> {
 
   /// Round call controls + whose turn it is.
   Widget _callControls() => ValueListenableBuilder<bool>(
-    valueListenable: _avatar!.speaking,
+    valueListenable: _herTurn,
     builder: (_, herTurn, __) {
       final String status;
       if (_isRecording) {
